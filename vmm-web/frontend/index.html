@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VMM Slow Control</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+<header>
+  <h1>VMM Slow Control</h1>
+  <span class="subtitle">SRS / VMM3a web interface</span>
+</header>
+
+<!-- Always-visible status bar: status + FEC controls + hybrid indicators + ACQ controls + live stats -->
+<div id="status-bar">
+  <span class="status-pill idle" id="header-status">IDLE</span>
+  <div class="sb-sep"></div>
+  <button id="fec-ping-btn" class="sb-btn" disabled>Ping</button>
+  <button id="fec-config-btn" class="sb-btn primary" disabled>Configure</button>
+  <button id="fec-reset-btn" class="sb-btn" disabled>Reset</button>
+  <div class="sb-sep"></div>
+  <span class="sb-label">Hybrids</span>
+  <div id="sb-hyb-area" style="display:flex;gap:.6rem;align-items:center">
+    <span style="font-size:.72rem;color:var(--text-dim);font-style:italic">no config</span>
+  </div>
+  <div class="sb-sep"></div>
+  <button id="acq-start-btn" class="sb-btn primary" disabled>&#9654; Start</button>
+  <button id="acq-stop-btn" class="sb-btn danger" disabled>&#9632; Stop</button>
+  <!-- push stats to the right -->
+  <div style="flex:1;min-width:0"></div>
+  <div class="sb-sep"></div>
+  <div class="sb-stat">
+    <span class="sb-stat-lbl">Rate</span>
+    <div style="display:flex;align-items:baseline;gap:.25rem">
+      <span class="sb-stat-val" id="stat-rate">—</span>
+      <span class="sb-stat-unit">Hz</span>
+    </div>
+  </div>
+  <div class="sb-sep"></div>
+  <div class="sb-stat">
+    <span class="sb-stat-lbl">Hits</span>
+    <span class="sb-stat-val" id="stat-hits">—</span>
+  </div>
+  <div class="sb-sep"></div>
+  <div class="sb-stat">
+    <span class="sb-stat-lbl">Frames</span>
+    <span class="sb-stat-val" id="stat-frames">—</span>
+  </div>
+</div>
+
+<div class="layout">
+  <nav>
+    <span class="nav-section">Setup</span>
+    <a data-page="config" href="#">Configuration</a>
+
+    <span class="nav-section">Detector</span>
+    <a data-page="fec" href="#">FEC Control</a>
+    <a data-page="chmap" href="#">Channel Mask</a>
+
+    <span class="nav-section">Calibration</span>
+    <a data-page="calib" href="#">Calibrations</a>
+
+    <span class="nav-section">Monitoring</span>
+    <a data-page="monitor" href="#">Live Monitor</a>
+    <a data-page="i2c" href="#">I2C / Temp</a>
+  </nav>
+
+  <main>
+
+    <!-- ── Config page ─────────────────────────────────────────── -->
+    <div class="page" id="page-config">
+      <div class="toolbar">
+        <select id="cfg-file-select" style="min-width:240px"></select>
+        <button id="cfg-load-btn" class="primary">Load</button>
+        <button id="cfg-new-btn">New Default</button>
+        <button id="cfg-save-btn" disabled>Save</button>
+        <button id="cfg-saveas-btn" disabled>Save As…</button>
+        <button id="cfg-reload-list" title="Refresh file list">↻</button>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Configuration Tree</div>
+        <div class="tree" id="cfg-tree">
+          <p style="color:var(--text-dim);font-size:.82rem">Select and load a config file above, or click New Default.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── FEC Control page ────────────────────────────────────── -->
+    <div class="page" id="page-fec">
+      <div class="card">
+        <div class="card-title">FEC Status</div>
+        <div id="fec-rack" class="fec-rack">
+          <p style="color:var(--text-dim);font-size:.82rem">Load a config to see FEC status.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Channel Mask Map page ─────────────────────────────────── -->
+    <div class="page" id="page-chmap">
+      <div class="card">
+        <div class="card-title" style="display:flex;align-items:center;gap:.75rem">
+          Channel Mask Map
+          <span style="font-size:.72rem;font-weight:400;color:var(--text-dim);text-transform:none;letter-spacing:0">
+            sm = 1 means channel is masked. Changes apply to config in memory — reconfigure FECs to push.
+          </span>
+        </div>
+        <div id="chmap-body" class="chmap-wrap">
+          <p style="color:var(--text-dim);font-size:.82rem">Load a config first.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Calibration page ─────────────────────────────────────── -->
+    <div class="page" id="page-calib">
+      <div id="calib-body"></div>
+    </div>
+
+    <!-- ── Live Monitor page ───────────────────────────────────── -->
+    <div class="page" id="page-monitor">
+      <div class="toolbar">
+        <span style="font-size:.82rem;color:var(--text-dim)">Mode:</span>
+        <select id="mon-mode-select">
+          <option value="raw">Raw hits</option>
+          <option value="cluster">+ Online clustering</option>
+        </select>
+        <button id="mon-connect-btn" disabled>Connect</button>
+        <span class="status-pill idle" id="mon-status">offline</span>
+        <button id="mon-reset-btn" style="margin-left:.5rem">Reset histograms</button>
+        <button id="mon-debug-btn" style="margin-left:.25rem">Debug</button>
+      </div>
+
+      <!-- Debug panel (hidden by default) -->
+      <div id="mon-debug-panel" style="display:none;margin-bottom:.75rem">
+        <div class="card" style="padding:.75rem 1rem">
+          <div class="card-title" style="margin-bottom:.4rem">DAQ Packet Debug</div>
+          <div id="mon-debug-content" style="font-family:var(--mono);font-size:.78rem;line-height:1.7;color:var(--text)">
+            Click Debug to load…
+          </div>
+        </div>
+      </div>
+
+      <div class="monitor-grid">
+        <div class="plot-box">
+          <div class="plot-title">Hit rate / time</div>
+          <div id="plot-hitrate" style="height:240px"></div>
+        </div>
+        <div class="plot-box">
+          <div class="plot-title">Charge spectrum (all VMMs)</div>
+          <div id="plot-adc" style="height:240px"></div>
+        </div>
+        <div class="plot-box">
+          <div class="plot-title">Channel occupancy</div>
+          <div id="plot-occupancy" style="height:240px"></div>
+        </div>
+        <div class="plot-box">
+          <div class="plot-title">2D position (clusters)</div>
+          <div id="plot-2d" style="height:240px">
+            <div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-dim);font-size:.8rem">Enable clustering mode</div>
+          </div>
+        </div>
+        <div class="plot-box">
+          <div class="plot-title">Charge spectrum per VMM</div>
+          <div id="plot-adc-vmm" style="height:240px"></div>
+        </div>
+        <div class="plot-box">
+          <div class="plot-title">Channel × ADC (all VMMs)</div>
+          <div id="plot-ch-adc-all" style="height:240px"></div>
+        </div>
+        <div class="plot-box">
+          <div class="plot-title">BCID per VMM</div>
+          <div id="plot-bcid-vmm" style="height:240px"></div>
+        </div>
+        <div class="plot-box">
+          <div class="plot-title">TDC per VMM</div>
+          <div id="plot-tdc-vmm" style="height:240px"></div>
+        </div>
+      </div>
+
+      <!-- Per-VMM channel×ADC heatmaps (dynamically populated) -->
+      <div id="plot-ch-adc-per-vmm" class="monitor-grid" style="margin-top:.75rem"></div>
+    </div>
+
+    <!-- ── I2C / Temperature page ──────────────────────────────── -->
+    <div class="page" id="page-i2c">
+      <div class="toolbar">
+        <button id="i2c-read-btn" disabled>Read Now</button>
+        <label style="font-size:.82rem;color:var(--text-dim);display:flex;align-items:center;gap:.4rem">
+          <input type="checkbox" id="i2c-auto-chk"> Auto-poll every
+        </label>
+        <select id="i2c-interval-sel">
+          <option value="5">5 s</option>
+          <option value="10" selected>10 s</option>
+          <option value="30">30 s</option>
+        </select>
+        <span class="status-pill idle" id="i2c-status">idle</span>
+      </div>
+
+      <div class="card">
+        <div class="card-title">VMM ADC Readings</div>
+        <p style="color:var(--text-dim);font-size:.75rem;margin-bottom:.75rem">
+          Temperature (TDO), PDO, and MO channels read via I2C from each VMM.
+          Values are raw ADC counts (0–2047). TDO is the on-chip temperature monitor.
+        </p>
+        <div id="i2c-table"></div>
+      </div>
+
+      <div class="card" style="margin-top:1rem">
+        <div class="card-title">Temperature history</div>
+        <div id="plot-temp-wrap" style="height:260px">
+          <div id="plot-temp" style="width:100%;height:100%"></div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<div id="toast"></div>
+
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
+<script src="/static/js/app.js"></script>
+<script src="/static/js/config_panel.js"></script>
+<script src="/static/js/chmap_panel.js"></script>
+<script src="/static/js/fec_panel.js"></script>
+<script src="/static/js/monitor.js"></script>
+<script src="/static/js/i2c_panel.js"></script>
+<script src="/static/js/calib_panel.js"></script>
+</body>
+</html>
