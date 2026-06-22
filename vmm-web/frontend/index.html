@@ -28,6 +28,8 @@
   <div class="sb-sep"></div>
   <button id="acq-start-btn" class="sb-btn primary" disabled>&#9654; Start</button>
   <button id="acq-stop-btn" class="sb-btn danger" disabled>&#9632; Stop</button>
+  <div class="sb-sep"></div>
+  <button id="rec-toggle-btn" class="sb-btn">&#9679; Record</button>
   <!-- push stats to the right -->
   <div style="flex:1;min-width:0"></div>
   <div class="sb-sep"></div>
@@ -48,7 +50,16 @@
     <span class="sb-stat-lbl">Frames</span>
     <span class="sb-stat-val" id="stat-frames">—</span>
   </div>
+  <div class="sb-sep"></div>
+  <div class="sb-stat" id="stat-throughput-block" style="opacity:.35">
+    <span class="sb-stat-lbl">Disk</span>
+    <div style="display:flex;align-items:baseline;gap:.25rem">
+      <span class="sb-stat-val" id="stat-throughput">—</span>
+      <span class="sb-stat-unit" id="stat-throughput-unit">B/s</span>
+    </div>
+  </div>
 </div>
+
 
 <div class="layout">
   <nav>
@@ -228,5 +239,6 @@
 <script src="/static/js/monitor.js"></script>
 <script src="/static/js/i2c_panel.js"></script>
 <script src="/static/js/calib_panel.js"></script>
+<script src="/static/js/record_panel.js"></script>
 </body>
 </html>

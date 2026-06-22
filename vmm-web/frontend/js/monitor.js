@@ -36,9 +36,11 @@ function setAcqUI(running) {
   const hdr = document.getElementById('header-status');
   hdr.textContent = running ? 'ACQ' : 'IDLE';
   hdr.className   = 'status-pill ' + (running ? 'acq' : 'idle');
-  // Update hybrid slot visual states
   if (typeof setAllHybridState === 'function') {
     setAllHybridState(running ? 'acq' : 'cfg');
+  }
+  if (!running && typeof onAcqStop === 'function') {
+    onAcqStop();
   }
 }
 

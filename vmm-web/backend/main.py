@@ -18,6 +18,7 @@ from api.routes_config import router as config_router
 from api.routes_fec    import router as fec_router
 from api.routes_acq    import router as acq_router
 from api.routes_calib  import router as calib_router
+from api.routes_fs     import router as fs_router
 
 app = FastAPI(title="VMM Slow Control Web")
 
@@ -25,6 +26,7 @@ app.include_router(config_router)
 app.include_router(fec_router)
 app.include_router(acq_router)
 app.include_router(calib_router)
+app.include_router(fs_router)
 
 FRONTEND = Path(__file__).parent.parent / "frontend"
 app.mount("/static", StaticFiles(directory=FRONTEND), name="static")

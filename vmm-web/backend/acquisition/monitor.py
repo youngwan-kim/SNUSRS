@@ -172,6 +172,10 @@ class AcqMonitor:
         self._last_pkt_size    = 0
         self._last_data_id_hex = "—"
         self._last_hit_sample  = None   # last decoded hit dict
+        # pcapng WebSocket subscriber state
+        self._pcap_lock   = threading.Lock()
+        self._pcap_clients: set = set()         # asyncio.Queue instances
+        self._pcap_loop   = None                # asyncio event loop
 
     def start(self, config: dict):
         if self._thread and self._thread.is_alive():
@@ -195,6 +199,15 @@ class AcqMonitor:
         log.info("AcqMonitor stopped — pkts=%d id_ok=%d hits=%d markers=%d",
                  self._pkts_received, self._pkts_id_ok,
                  self._records_hits, self._records_markers)
+
+    def register_pcap_client(self, queue, loop) -> None:
+        with self._pcap_lock:
+            self._pcap_clients.add(queue)
+            self._pcap_loop = loop
+
+    def unregister_pcap_client(self, queue) -> None:
+        with self._pcap_lock:
+            self._pcap_clients.discard(queue)
 
     def snapshot(self) -> dict:
         if not (self._thread and self._thread.is_alive()):
@@ -297,6 +310,17 @@ class AcqMonitor:
         elif n_records > 0:
             # Frame with only markers (trigger records, no actual hits) — still count it
             self.hist.add_frame([])
+
+        # Forward raw packet to any pcapng WebSocket subscribers
+        with self._pcap_lock:
+            if self._pcap_clients and self._pcap_loop:
+                ts_us = int(time.time() * 1_000_000)
+                payload = (ts_us, bytes(data))
+                for q in list(self._pcap_clients):
+                    try:
+                        self._pcap_loop.call_soon_threadsafe(q.put_nowait, payload)
+                    except Exception:
+                        pass
 
 
 # Application-global monitor
