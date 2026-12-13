@@ -469,3 +469,13 @@ dd.error, #proc-program.error, #status-awake.error { color: var(--err); font-wei
 #feeds-dialog td { padding: .15rem .5rem .15rem 0; }
 #feeds-dialog form { text-align: right; }
 dialog code, #feeds-dialog code { font-family: var(--mono); font-size: 11.5px; }
+
+/* ── Channel view (Live monitor) ─── */
+#ch-view { margin-top: .9rem; }
+.ch-tools { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.ch-tools label { margin-left: .4rem; }
+.ch-tools label:first-child { margin-left: 0; }
+#ch-num { width: 3.5rem; text-align: right; }
+#ch-prev, #ch-next { padding: 0 .45rem; }
+#ch-info { margin: 0 0 0 .6rem; }
+.ch-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }

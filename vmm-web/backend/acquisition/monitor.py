@@ -16,6 +16,7 @@ N_VMM = 16              # VMMs per FEC
 N_CH = 64
 RATE_WINDOW = 5         # seconds averaged for the displayed hit rate
 RECEIVE_BUFFER = 32 * 1024 * 1024
+BATCH_HITS = 100_000    # hits collected before they are counted; reading counts them at once
 
 
 def vmm_key(fec_id: int, vmm: int) -> str:
@@ -24,14 +25,18 @@ def vmm_key(fec_id: int, vmm: int) -> str:
 
 
 class FecHistograms:
-    """Counts of one FEC. The FEC ID is the one in the data, i.e. the last IP octet modulo 16."""
+    """
+    Counts of one FEC, per VMM and channel. The FEC ID is the one in the data, i.e. the last IP
+    octet modulo 16. Spectra per VMM are sums over the channels.
+    """
 
     def __init__(self):
-        self.adc = np.zeros((N_VMM, 1024), np.int64)
-        self.bcid = np.zeros((N_VMM, 128), np.int64)            # 32 counts per bin
-        self.tdc = np.zeros((N_VMM, 256), np.int64)
-        self.channel_adc = np.zeros((N_VMM, 64, N_CH), np.int64)  # 16 ADC counts per bin
-        self.over_threshold = np.zeros(N_VMM, np.int64)
+        self._ch_adc = np.zeros((N_VMM, N_CH, 1024), np.int64)
+        self._ch_tdc = np.zeros((N_VMM, N_CH, 256), np.int64)
+        self._ch_bcid = np.zeros((N_VMM, N_CH, 128), np.int64)     # 32 counts per bin
+        self._ch_over_threshold = np.zeros((N_VMM, N_CH), np.int64)
+        self._pending: list[tuple] = []     # hits not yet counted
+        self._n_pending = 0
         self.frames = 0
         self.lost_frames = 0
         self._last_counter: int | None = None
@@ -48,18 +53,81 @@ class FecHistograms:
         self._last_counter = counter
 
     def add(self, frame):
-        vmm = frame.vmm % N_VMM
+        """
+        Hits are collected and counted in batches: one bincount over the whole array costs
+        about as much as counting 100,000 hits one by one.
+        """
+        ch = (frame.vmm.astype(np.int64) % N_VMM) * N_CH + frame.channel % N_CH
+        self._pending.append((ch, frame.adc & 0x3FF, frame.tdc & 0xFF, (frame.bcid & 0xFFF) >> 5,
+                              frame.over_threshold))
+        self._n_pending += len(ch)
+        if self._n_pending >= BATCH_HITS:
+            self._count()
 
-        def fill(hist, *index):
-            flat = np.ravel_multi_index((vmm, *index), hist.shape)
-            hist += np.bincount(flat, minlength=hist.size).reshape(hist.shape)
+    def _count(self):
+        if not self._pending:
+            return
+        ch, adc, tdc, bcid, over = (np.concatenate(parts) for parts in zip(*self._pending))
+        self._pending, self._n_pending = [], 0
+        for hist, bins in ((self._ch_adc, adc), (self._ch_tdc, tdc), (self._ch_bcid, bcid)):
+            flat = ch * hist.shape[2] + bins
+            if len(flat) * 8 < hist.size:       # few hits: count only those
+                index, count = np.unique(flat, return_counts=True)
+                hist.reshape(-1)[index] += count
+            else:
+                hist += np.bincount(flat, minlength=hist.size).reshape(hist.shape)
+        self._ch_over_threshold += np.bincount(
+            ch, weights=over, minlength=N_VMM * N_CH).astype(np.int64).reshape(N_VMM, N_CH)
 
-        fill(self.adc, frame.adc)
-        fill(self.bcid, frame.bcid >> 5)
-        fill(self.tdc, frame.tdc)
-        fill(self.channel_adc, frame.adc >> 4, frame.channel)
-        self.over_threshold += np.bincount(vmm, weights=frame.over_threshold,
-                                           minlength=N_VMM).astype(np.int64)
+    # ── per channel (counts everything still pending first) ─────────────────
+
+    @property
+    def ch_adc(self) -> np.ndarray:
+        self._count()
+        return self._ch_adc
+
+    @property
+    def ch_tdc(self) -> np.ndarray:
+        self._count()
+        return self._ch_tdc
+
+    @property
+    def ch_bcid(self) -> np.ndarray:
+        self._count()
+        return self._ch_bcid
+
+    @property
+    def ch_over_threshold(self) -> np.ndarray:
+        self._count()
+        return self._ch_over_threshold
+
+    # ── per VMM ──────────────────────────────────────────────────────────────
+
+    @property
+    def hits(self) -> np.ndarray:
+        """Hits per VMM and channel."""
+        return self.ch_adc.sum(axis=2)
+
+    @property
+    def adc(self) -> np.ndarray:
+        return self.ch_adc.sum(axis=1)
+
+    @property
+    def tdc(self) -> np.ndarray:
+        return self.ch_tdc.sum(axis=1)
+
+    @property
+    def bcid(self) -> np.ndarray:
+        return self.ch_bcid.sum(axis=1)
+
+    @property
+    def channel_adc(self) -> np.ndarray:
+        """[vmm, ADC bin of 16 counts, channel]"""
+        return self.ch_adc.reshape(N_VMM, N_CH, 64, 16).sum(axis=3).transpose(0, 2, 1)
+
+    @property
+    def over_threshold(self) -> np.ndarray:
+        return self.ch_over_threshold.sum(axis=1)
 
 
 class Histograms:
@@ -99,7 +167,9 @@ class Histograms:
                 source = self._senders.setdefault(sender, {"frames": 0, "ids": set()})
                 source["frames"] += 1
                 source["ids"].add(frame.fec_id)
-            fec = self._fecs.setdefault(frame.fec_id, FecHistograms())
+            fec = self._fecs.get(frame.fec_id)
+            if fec is None:
+                fec = self._fecs[frame.fec_id] = FecHistograms()
             fec.count_frame(frame.counter)
             if frame.n_hits:
                 fec.add(frame)
@@ -140,20 +210,46 @@ class Histograms:
     def snapshot(self) -> dict:
         result = self.summary()
         with self._lock:
-            active = [(vmm_key(fec_id, v), f, v)
-                      for fec_id, f in sorted(self._fecs.items())
-                      for v in range(N_VMM) if f.adc[v].any()]
-            total = sum((f.adc.sum(axis=0) for f in self._fecs.values()), np.zeros(1024, np.int64))
-            result |= {
-                "adc": total.tolist(),
-                "channels_per_vmm": {k: f.channel_adc[v].sum(axis=0).tolist() for k, f, v in active},
-                "over_threshold": {k: int(f.over_threshold[v]) for k, f, v in active},
-                "adc_per_vmm": {k: f.adc[v].tolist() for k, f, v in active},
-                "ch_adc_2d": {k: f.channel_adc[v].tolist() for k, f, v in active},
-                "bcid_per_vmm": {k: f.bcid[v].tolist() for k, f, v in active},
-                "tdc_per_vmm": {k: f.tdc[v].tolist() for k, f, v in active},
-            }
+            sums = {fec_id: (f.hits, f.adc, f.channel_adc, f.bcid, f.tdc, f.over_threshold)
+                    for fec_id, f in sorted(self._fecs.items())}
+        active = [(vmm_key(fec_id, v), arrays, v)
+                  for fec_id, arrays in sums.items() for v in range(N_VMM) if arrays[0][v].any()]
+        total = sum((arrays[1].sum(axis=0) for arrays in sums.values()), np.zeros(1024, np.int64))
+        result |= {
+            "adc": total.tolist(),
+            "channels_per_vmm": {k: a[0][v].tolist() for k, a, v in active},
+            "over_threshold": {k: int(a[5][v]) for k, a, v in active},
+            "adc_per_vmm": {k: a[1][v].tolist() for k, a, v in active},
+            "ch_adc_2d": {k: a[2][v].tolist() for k, a, v in active},
+            "bcid_per_vmm": {k: a[3][v].tolist() for k, a, v in active},
+            "tdc_per_vmm": {k: a[4][v].tolist() for k, a, v in active},
+        }
         return result
+
+    def channel(self, fec_id: int, vmm: int, channel: int) -> dict:
+        """Spectra of one channel; all zero if it has no hits."""
+        with self._lock:
+            f = self._fecs.get(fec_id)
+            if f is None:
+                adc, tdc, bcid, over = np.zeros(1024), np.zeros(256), np.zeros(128), 0
+            else:
+                adc, tdc = f.ch_adc[vmm, channel].copy(), f.ch_tdc[vmm, channel].copy()
+                bcid, over = f.ch_bcid[vmm, channel].copy(), int(f.ch_over_threshold[vmm, channel])
+        hits = int(adc.sum())
+
+        def stats(counts, scale=1):
+            if not hits:
+                return None, None
+            x = (np.arange(len(counts)) + (0.5 if scale > 1 else 0)) * scale
+            mean = float((counts * x).sum() / hits)
+            return round(mean, 1), round(float(np.sqrt(max((counts * (x - mean) ** 2).sum() / hits, 0))), 1)
+
+        adc_mean, adc_rms = stats(adc)
+        tdc_mean, tdc_rms = stats(tdc)
+        return {"fec": fec_id, "vmm": vmm, "channel": channel, "hits": hits, "over_threshold": over,
+                "adc_mean": adc_mean, "adc_rms": adc_rms, "tdc_mean": tdc_mean, "tdc_rms": tdc_rms,
+                "adc": adc.astype(int).tolist(), "tdc": tdc.astype(int).tolist(),
+                "bcid": bcid.astype(int).tolist()}
 
 
 class AcqMonitor:
@@ -268,6 +364,9 @@ class AcqMonitor:
 
     def per_sender(self) -> dict[str, dict]:
         return self.hist.per_sender()
+
+    def channel(self, fec_id: int, vmm: int, channel: int) -> dict:
+        return self.hist.channel(fec_id, vmm, channel)
 
     def debug_snapshot(self) -> dict:
         return {"running": self.running, **self._debug}

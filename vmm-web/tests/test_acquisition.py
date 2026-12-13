@@ -61,3 +61,47 @@ def test_recorded_file_is_readable(tmp_path, frames):
     read = [debug_packet.extract_udp(link, packet, 6006)
             for link, packet in debug_packet.open_capture(str(path))]
     assert read == frames
+
+
+def test_channel_spectra(frames, monkeypatch):
+    """Per-channel spectra agree with a direct count, whatever the batch size."""
+    import acquisition.monitor
+    import numpy as np
+    decoded = [decode_frame(data) for data in frames]
+    vmm = np.concatenate([f.vmm for f in decoded])
+    channel = np.concatenate([f.channel for f in decoded])
+    adc = np.concatenate([f.adc for f in decoded])
+    tdc = np.concatenate([f.tdc for f in decoded])
+    bcid = np.concatenate([f.bcid for f in decoded])
+    busiest = np.bincount(channel[vmm == 2], minlength=64).argmax()
+    mine = (vmm == 2) & (channel == busiest)
+    for batch in (1, 5000, 10**9):          # counted per frame, in batches, only when read
+        monkeypatch.setattr(acquisition.monitor, "BATCH_HITS", batch)
+        hist = Histograms()
+        for f in decoded:
+            hist.add(f)
+        ch = hist.channel(2, 2, int(busiest))
+        assert ch["hits"] == mine.sum() > 1000
+        assert ch["adc"] == np.bincount(adc[mine], minlength=1024).tolist()
+        assert ch["tdc"] == np.bincount(tdc[mine], minlength=256).tolist()
+        assert ch["bcid"] == np.bincount(bcid[mine] >> 5, minlength=128).tolist()
+        assert ch["adc_mean"] == round(float(adc[mine].mean()), 1)
+        assert ch["adc_rms"] == round(float(adc[mine].std()), 1)
+        snap = hist.snapshot()
+        assert snap["channels_per_vmm"]["2.2"] == np.bincount(channel[vmm == 2], minlength=64).tolist()
+        assert sum(map(sum, snap["ch_adc_2d"]["2.0"])) == 150982
+    assert hist.channel(5, 0, 0)["hits"] == 0 and hist.channel(5, 0, 0)["adc_mean"] is None
+
+
+def test_channel_endpoint(client, config, sim):
+    from conftest import activate, wait_until
+    activate(client, config)
+    client.post("/api/fec/configure")
+    assert client.post("/api/acq/start").json()["ok"]
+    wait_until(lambda: client.get("/api/state").json()["stats"]["total_hits"] == 292872)
+    client.post("/api/acq/stop")
+    occupancy = client.get("/api/acq/status").json()["channels_per_vmm"]["2.0"]
+    for n in (0, 31, 63):
+        ch = client.get("/api/acq/channel", params={"fec": 2, "vmm": 0, "channel": n}).json()
+        assert ch["hits"] == occupancy[n] == sum(ch["adc"]) == sum(ch["tdc"]) == sum(ch["bcid"])
+    assert client.get("/api/acq/channel", params={"fec": 2, "vmm": 0, "channel": 64}).status_code == 422

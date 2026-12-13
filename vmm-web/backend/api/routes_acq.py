@@ -1,7 +1,7 @@
 """Acquisition control and live data."""
 import asyncio
 
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 
 from acquisition.monitor import get_monitor
 from api.deps import CONTROL, MANUAL, no_run_but_locked
@@ -32,6 +32,12 @@ async def reset_histograms():
 @router.get("/status")
 def acq_status():
     return get_monitor().snapshot()
+
+
+@router.get("/channel")
+def channel(fec: int = Query(ge=0, le=15), vmm: int = Query(ge=0, le=15), channel: int = Query(ge=0, le=63)):
+    """Charge, TDC and BCID spectra of one channel. fec: the FEC ID in the data."""
+    return get_monitor().channel(fec, vmm, channel)
 
 
 @router.get("/debug")
