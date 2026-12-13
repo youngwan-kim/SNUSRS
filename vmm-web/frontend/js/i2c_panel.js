@@ -57,9 +57,9 @@ function renderI2CTable(readings) {
     let tempColor = 'var(--text)';
     let bg = '';
     if (typeof temp === 'number') {
-      if (temp > 70)       { tempColor = 'var(--err)';  bg = 'rgba(244,67,54,.08)'; }
-      else if (temp > 60)  { tempColor = 'var(--warn)'; bg = 'rgba(255,152,0,.08)'; }
-      else if (temp > 40)  { tempColor = '#ffeb3b';     bg = 'rgba(255,235,59,.05)'; }
+      if (temp > 70)       { tempColor = 'var(--err)';  bg = '#f9d0cc'; }
+      else if (temp > 60)  { tempColor = 'var(--warn)'; bg = '#fde4c0'; }
+      else if (temp > 40)  { tempColor = '#7a6000';     bg = '#fdf6d0'; }
     }
     html += `<tr style="border-bottom:1px solid var(--border);${bg ? 'background:'+bg : ''}">
       <td style="padding:.25rem .6rem">${label}</td>
@@ -86,22 +86,19 @@ function renderTempPlot() {
   const el = document.getElementById('plot-temp');
   if (!el || !Object.keys(_tempHistory).length) return;
 
-  const colors = ['#e94560','#533483','#4caf50','#ff9800','#2196f3','#9c27b0','#00bcd4','#ff5722'];
   const traces = Object.entries(_tempHistory).map(([label, pts], i) => ({
     x: pts.map(p => p.t),
     y: pts.map(p => p.v),
     type: 'scatter', mode: 'lines+markers',
     name: label,
-    line: { color: colors[i % colors.length], width: 1.5 },
+    line: { color: PLOT_COLORS[i % PLOT_COLORS.length], width: 1.5 },
     marker: { size: 4 },
   }));
 
   const layout = {
-    paper_bgcolor: 'transparent', plot_bgcolor: '#0d1b2a',
-    font: { color: '#e0e0e0', size: 11 },
-    margin: { l: 50, r: 10, t: 10, b: 35 },
-    xaxis: { gridcolor: '#2a2a4a' },
-    yaxis: { gridcolor: '#2a2a4a', title: { text: 'Temperature (°C)', font: { size: 10 } } },
+    ...PLOT_LAYOUT,
+    xaxis: { ...PLOT_LAYOUT.xaxis },
+    yaxis: { ...PLOT_LAYOUT.yaxis, title: { text: 'Temperature (°C)', font: { size: 10 } } },
     legend: { font: { size: 10 }, bgcolor: 'transparent' },
     showlegend: true,
     shapes: [

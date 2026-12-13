@@ -3,24 +3,8 @@
 'use strict';
 
 // ── Theme (matches monitor.js) ────────────────────────────────────────────────
-const _C = {
-  bg:    '#0d1b2a',
-  grid:  '#2a2a4a',
-  text:  '#e0e0e0',
-  dim:   '#8888aa',
-  ok:    '#4caf50',
-  err:   '#f44336',
-  warn:  '#ff9800',
-};
-const _LAY = {
-  paper_bgcolor: 'transparent',
-  plot_bgcolor:  _C.bg,
-  font:   { color: _C.text, size: 11 },
-  margin: { l: 58, r: 16, t: 28, b: 42 },
-  legend: { bgcolor: 'transparent', font: { size: 10 } },
-  xaxis:  { gridcolor: _C.grid, zerolinecolor: _C.grid },
-  yaxis:  { gridcolor: _C.grid, zerolinecolor: _C.grid },
-};
+const _C = { dim: '#555', ok: '#007700', err: '#c00000', warn: '#a05a00' };
+const _LAY = { ...PLOT_LAYOUT, margin: { l: 58, r: 16, t: 28, b: 42 } };
 function _lay(o) {
   return {
     ..._LAY, ...o,
@@ -307,7 +291,7 @@ function _plotDacChar(plotId, statId, v, xTitle, yTitle) {
 
   _plot(plotId, [{
     x: dac, y: mv, mode: 'lines+markers',
-    line: {color: '#4fc3f7', width: 1.5}, marker: {size: 5},
+    line: {color: '#0033cc', width: 1.5}, marker: {size: 5},
   }], {
     xaxis: {title:{text: xTitle}, range:[0,1023]},
     yaxis: {title:{text: yTitle}, range:[0,1023]},
