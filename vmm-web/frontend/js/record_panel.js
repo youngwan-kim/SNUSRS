@@ -34,7 +34,7 @@ function _setRecordUI(recording) {
   btn.className   = 'sb-btn' + (recording ? ' recording' : '');
 }
 
-// Called by setAcqUI in monitor.js when ACQ stops
+// Called by renderState in fec_panel.js when ACQ stops
 function onAcqStop() {
   if (App.recording) _stopRecording();
 }

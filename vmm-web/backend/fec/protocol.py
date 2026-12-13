@@ -78,24 +78,45 @@ def build_acq_off(counter: int, ch_map: int) -> bytes:
     return _vmmapp_header(counter, ch_map) + _pairs_body([(15, 0)])
 
 
+def trigger_words(params: dict) -> tuple[int, int, int]:
+    """
+    (trg_on_off, trg_invert, trgout_time) as in FECConfigModule::ConfigFEC.
+    trgin_invert / trgout_invert: 0 = off, 1 = positive, 2 = negative polarity.
+    trgout_time: 0 = follow trigger input, n = generate trigger at n-1.
+    """
+    trgin  = int(params.get("trgin_invert", 0))
+    trgout = int(params.get("trgout_invert", 0))
+    time   = int(params.get("trgout_time", 0))
+    in_on, out_on = int(trgin > 0), int(trgout > 0)
+    invert = max(trgin - 1, 0) + 2 * max(trgout - 1, 0) + 4 * out_on
+    return in_on + 2 * out_on, invert, max(time - 1, 0)
+
+
+def parse_link_status(reply: bytes) -> list[int]:
+    """
+    Link state of the 8 hybrids. The status word holds one hex digit per hybrid, hybrid 0 lowest.
+    vmmsc treats 3, 4 and 5 as linked and 0–2 as not linked.
+    """
+    word = struct.unpack_from(">I", reply, 20)[0]
+    return [(word >> (4 * n)) & 0xF for n in range(8)]
+
+
 def build_config_fec(counter: int, ch_map: int, params: dict) -> bytes:
     """ConfigFEC → VMMAPP port.  params keys match JSON config FEC fields."""
-    trgout_time = params.get("trgout_time", 0)
-    if trgout_time > 0:
-        trgout_time -= 1
+    trg_on_off, trg_invert, trgout_time = trigger_words(params)
     pairs = [
         (1,  params.get("debug_data_format", 0)),
         (2,  params.get("latency_reset", 47)),
         (3,  params.get("latency_data_max", 4087)),
-        (4,  params.get("latency_data_error", 0)),
-        (5,  0),   # trg_on_off (trigger I/O disabled by default)
+        (4,  params.get("latency_data_error", 8)),
+        (5,  trg_on_off),
         (7,  0),
         (8,  ch_map),
-        (9,  params.get("tp_offset_first", 0)),
+        (9,  params.get("tp_offset_first", 100)),
         (10, params.get("tp_offset", 1000)),
         (11, params.get("tp_latency", 65)),
         (12, params.get("tp_number", 1)),
-        (13, 0),   # trg_invert
+        (13, trg_invert),
         (14, trgout_time),
     ]
     return _vmmapp_header(counter, ch_map) + _pairs_body(pairs)
