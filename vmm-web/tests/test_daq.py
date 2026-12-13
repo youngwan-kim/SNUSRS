@@ -70,18 +70,6 @@ def test_invalid_configs_are_refused(client, config):
     assert activate(client, {"fecs": [fec, fec]}).status_code == 409
 
 
-def test_dac_sweep_restores_the_configuration(client, sim, config):
-    activate(client, config)
-    client.post("/api/fec/configure")
-    before = [d[4:] for p, d in sim.received if p == PORT_VMMASIC]
-    sim.received.clear()
-    result = client.post("/api/calib/pulser_dac").json()
-    assert set(result) == {"fec2_hyb0_vmm0", "fec2_hyb0_vmm1"}
-    assert result["fec2_hyb0_vmm0"]["mv"] == [ADC_MV] * 11
-    sent = [d[4:] for p, d in sim.received if p == PORT_VMMASIC]
-    assert len(sent) == 24 and sent[11] == before[0] and sent[23] == before[1]
-
-
 def test_temperature_is_only_reported_for_the_sensor(client, sim, config):
     config["fecs"][0]["hybrids"][0]["vmm1"]["sm5_sm0"] = 5
     activate(client, config)
@@ -98,7 +86,3 @@ def test_config_files(client, config):
     for name in ("../a.json", "/etc/a.json", "a.txt", ".a.json"):
         assert client.post("/api/config/save", json={"filename": name}).status_code == 400
         assert client.post("/api/config/load", json={"filename": name}).status_code == 400
-
-
-def test_disabled_calibrations(client, config):
-    assert client.post("/api/calib/pedestal").status_code == 501

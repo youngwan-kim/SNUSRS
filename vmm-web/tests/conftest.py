@@ -41,8 +41,20 @@ def sim(frames):
 
 
 @pytest.fixture
-def app(sim, tmp_path, monkeypatch):
+def chips():
+    """Like sim, but with simulated chips instead of recorded data."""
+    from sim.fec_simulator import FecSimulator
+    simulator = FecSimulator(data_port=DATA_PORT, port_offset=PORT_OFFSET)
+    yield simulator
+    simulator.close()
+
+
+@pytest.fixture
+def app(request, tmp_path, monkeypatch):
     """The application with fresh state and its files in a temporary folder."""
+    if "chips" not in request.fixturenames:
+        request.getfixturevalue("sim")
+    import calibration.controller
     import core.auth
     import main
     import run.controller
@@ -56,6 +68,7 @@ def app(sim, tmp_path, monkeypatch):
     daq.__init__()
     run.controller.run.__init__()
     core.auth.access.__init__()
+    calibration.controller.calibration.__init__()
     yield main.app
     get_monitor().stop()
 

@@ -152,6 +152,8 @@ class AcqMonitor:
         self._stop = threading.Event()
         # Called with (datagram, sender) for everything received; used by the built-in recorder
         self.sink = None
+        # Called with (decoded frame, sender IP); used by the calibrations
+        self.frame_sink = None
         self._debug = {}
         self._reset_debug()
 
@@ -245,6 +247,8 @@ class AcqMonitor:
                                  "bcid": int(frame.bcid[-1]), "tdc": int(frame.tdc[-1]),
                                  "ot": int(frame.over_threshold[-1])}
         self.hist.add(frame)
+        if self.frame_sink:
+            self.frame_sink(frame, address[0])
 
     def snapshot(self) -> dict:
         return {"running": self.running, **self.hist.snapshot()}

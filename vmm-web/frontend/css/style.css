@@ -431,29 +431,16 @@ button.chmap-act-btn.danger-sm { color: var(--err); }
 button.chmap-act-btn.ok-sm     { color: var(--ok); }
 button.chmap-act-btn.dim-sm    { color: var(--text); }
 
-/* ── Calibration results grid ───────────────── */
-.calib-results {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
-  gap: .75rem;
-  margin-top: .75rem;
-}
-.vmm-result-panel {
-  background: var(--input-bg);
-  border: 1px solid var(--border);
-  border-radius: 2px;
-  padding: .5rem .75rem .75rem;
-}
-.vmm-result-title {
-  font-size: .75rem; font-weight: 700;
-  color: var(--text);
-   margin-bottom: .4rem;
-}
-.calib-stat-row {
-  font-size: .75rem; color: var(--text-dim);
-  margin-top: .35rem; line-height: 1.8;
-}
-.calib-stat-row b { color: var(--text); }
+/* ── Calibration page ───────────────────────── */
+.calib-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: 0 .8rem; }
+#calib-params { grid-template-columns: 1fr 8.5rem; }
+#calib-params input[type=checkbox] { justify-self: start; }
+.run-buttons .large { padding: .6rem 0; font-size: 1.05rem; font-weight: bold; }
+.note.error { color: var(--err); font-weight: bold; }
+#calib-result-title { margin-bottom: 1rem; font-weight: bold; }
+.calib-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 1.1rem .8rem; }
+.calib-stat-row { padding: .2rem .4rem; color: var(--text-dim); line-height: 1.5; }
+.calib-results .plot-box select { margin: .2rem .4rem; }
 
 /* ── Monitor grid ───────────────────────────── */
 .monitor-grid {

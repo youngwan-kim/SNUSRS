@@ -152,6 +152,7 @@ function renderState(state) {
     run.file_bytes == null ? '—' : `${formatBytes(run.write_rate)}/s`;
   if (state.stats) updateAcqStats(state.stats);
   renderRun(state, enable);
+  renderCalibState(state, enable);
   renderReadings(state.readings);
   renderFecRack();
   renderHybridArea();
@@ -164,6 +165,7 @@ document.getElementById('expert-chk').addEventListener('change', () => { if (App
 function onConfigReplaced() {
   document.getElementById('cfg-file-select').value = App.configFile || '';
   renderTree();
+  refreshCalibVmms();
   renderChMap();
   renderFecRack();
   renderHybridArea();

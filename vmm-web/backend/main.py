@@ -20,6 +20,7 @@ from api.routes_control import router as control_router
 from api.routes_fec import router as fec_router
 from api.routes_run import router as run_router
 from api.routes_state import router as state_router
+from calibration.controller import calibration
 from core.auth import AccessDenied
 from core.state import DaqError
 from run.controller import run
@@ -29,6 +30,7 @@ from run.controller import run
 async def lifespan(app: FastAPI):
     run.recover()
     yield
+    await calibration.shutdown()
     await run.shutdown()
 
 
