@@ -59,8 +59,10 @@ def app(request, tmp_path, monkeypatch):
     import acquisition.strips
     import core.auth
     import core.command_log
+    import core.events
     import core.housekeeping
     import core.keep_awake
+    import core.notify
     import main
     import run.processing
     import run.controller
@@ -78,6 +80,8 @@ def app(request, tmp_path, monkeypatch):
     core.housekeeping.housekeeping.__init__()
     core.keep_awake.keep_awake.__init__()
     acquisition.strips.strips.__init__()
+    core.notify.notifier.__init__()
+    core.events.events.listeners.clear()
     core.command_log.command_log.close()
     core.command_log.command_log.__init__()
     run.processing.processor.__init__()

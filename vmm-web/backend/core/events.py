@@ -15,6 +15,7 @@ class EventLog:
         self._ids = itertools.count(1)
         self._lock = threading.Lock()
         self._file = None
+        self.listeners: list = []       # called with every new entry, from the thread that adds it
 
     def add(self, level: str, message: str) -> dict:
         with self._lock:
@@ -24,6 +25,11 @@ class EventLog:
                 stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(entry["time"]))
                 self._file.write(f"{stamp}  {level.upper():<7}  {message}\n")
         log.log(_LEVELS[level], message)
+        for listener in list(self.listeners):
+            try:
+                listener(entry)
+            except Exception:
+                log.exception("Event listener failed")
         return entry
 
     def copy_to(self, path=None):
