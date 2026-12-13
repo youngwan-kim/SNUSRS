@@ -90,6 +90,16 @@ While a run, a calibration or acquisition is on, the server keeps the PC from go
 
 The **Channel** panel on the Live monitor tab shows the charge (ADC), fine time (TDC) and coarse time (BCID) spectra of one channel, with its hits, means and its mask, trim and test pulse in the active configuration. Choose the VMM and channel there, step with ◀ ▶, or click a channel in *Channel occupancy*, in a *Channel × ADC* heatmap or in *Hits per channel*. The spectra add up like the other histograms and are cleared with them.
 
+## Detector strips
+
+*Detector strips* on the Live monitor tab shows the hits per strip of every detector plane. The map is written like the options of convertFile, so the text of your convertFile command can be pasted under *Strip map…*:
+
+- `-vmm`: `[[detector, plane, fec, vmm], …]`, with fec the FEC ID in the data (10.0.0.2 is 2). The VMMs of a plane follow each other in the order given, 64 strips each; channel 0 of a VMM is its first strip.
+- `-axis`: `[[[detector, plane], 1], …]` counts the strips of that plane from the other end.
+- *Odd and even channels swapped* corresponds to `-map gem_swapped`.
+
+The dialog also shows the matching convertFile options. The vmm-sdat code we could read has no `-geo` geometry file, so geometry files are not read; Micromegas mappings (`-map mm1`) are not supported either. The map is saved in `~/snusrs_data/strip_map.json`.
+
 ## Noisy and dead channels
 
 *Noisy and dead channels* on the Live monitor tab compares every channel with the median of the unmasked channels of its VMM, using the hits since the last reset: above 5 × the median is noisy, below 0.1 × is low, none is dead (both limits can be changed). It needs hits spread over the chips, such as noise, a source or cosmics; with a narrow beam the channels outside it look dead. Noisy channels are ticked; **Mask ticked channels** masks them in the active configuration (stop the run first), then press Configure to send and Save to keep them. Click a row to see the channel in the Channel panel.

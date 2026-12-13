@@ -56,6 +56,7 @@ def app(request, tmp_path, monkeypatch):
     if "chips" not in request.fixturenames:
         request.getfixturevalue("sim")
     import calibration.controller
+    import acquisition.strips
     import core.auth
     import core.command_log
     import core.housekeeping
@@ -76,6 +77,7 @@ def app(request, tmp_path, monkeypatch):
     calibration.controller.calibration.__init__()
     core.housekeeping.housekeeping.__init__()
     core.keep_awake.keep_awake.__init__()
+    acquisition.strips.strips.__init__()
     core.command_log.command_log.close()
     core.command_log.command_log.__init__()
     run.processing.processor.__init__()

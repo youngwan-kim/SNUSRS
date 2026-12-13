@@ -4,15 +4,16 @@ As of 2026-12-13.
 
 ## Summary
 
-SNUSRS now has a BabyMIND-style DAQ program for VMM3a/SRS: run control with subruns, server-side recording, live monitoring, access control and the vmmsc calibrations. Phases 1–3 are done and tested against a simulated FEC (103 automated tests as of 2026-12-13). None of it has run on real hardware yet, so the next step is a check on the DAQ PC, then a choice among the extra features below.
+SNUSRS now has a BabyMIND-style DAQ program for VMM3a/SRS: run control with subruns, server-side recording, live monitoring, access control and the vmmsc calibrations. Phases 1–3 are done and tested against a simulated FEC (111 automated tests as of 2026-12-13). None of it has run on real hardware yet, so the next step is a check on the DAQ PC, then a choice among the extra features below.
 
-Housekeeping and alarms (features 1 and 2) followed on 2026-12-13, then the rate feed, keep awake, command log and automatic convertFile (3, 4, 8, 12), per-channel views (9), and from a second list: noisy and dead channel finder (14), rate per VMM (16), health check (22). All work is in local commits on the `daq-gui` branch of SNUSRS. Nothing has been pushed.
+Housekeeping and alarms (features 1 and 2) followed on 2026-12-13, then the rate feed, keep awake, command log and automatic convertFile (3, 4, 8, 12), per-channel views (9), and from a second list: noisy and dead channel finder (14), rate per VMM (16), health check (22), strip hit map (17). All work is in local commits on the `daq-gui` branch of SNUSRS. Nothing has been pushed.
 
 ## Work done
 
 | Commit | Phase | What it added |
 | --- | --- | --- |
-| (this commit) | 4 | Noisy and dead channel finder with one-click masking, hit rate per VMM over time, health check with test pulses compared with the last one (DAQ → Health check) |
+| (this commit) | 4 | Hits per detector strip and plane on the Live monitor, with the map written like convertFile's -vmm/-axis |
+| 04d10e4 | 4 | Noisy and dead channel finder with one-click masking, hit rate per VMM over time, health check with test pulses compared with the last one (DAQ → Health check) |
 | fc890ca | 4 | Channel panel on the Live monitor: charge, TDC and BCID spectra of one channel, chosen by clicking a heatmap. Histograms are now kept per channel and counted in batches (22 M hits/s on the Mac, was 15) |
 | c5dfc8c | 4 | Status feeds (`/api/feed`, `/api/feed.txt`, Prometheus `/api/metrics`), PC kept awake while taking data, raw command log (file per day, View → Command log), convertFile after each subrun and Convert run in the history |
 | fec52a8 | 4 | Housekeeping and alarms on the Live monitor tab: FEC and hybrid firmware, hybrid IDs, temperatures with history, frames and lost frames per FEC; latching alarms that block Start Run and can stop a run; `housekeeping.csv` and hardware info per run. The FEC status and Temperature tabs were removed |
@@ -63,6 +64,7 @@ Everything so far was tested against the simulator only. On one hybrid, compare 
 - [ ] Configure: the chips behave as with the same file loaded in vmmsc
 - [ ] Short run: files are written; the recorder used is dumpcap or tcpdump, not built-in
 - [ ] `convertFile` reads a subrun file, also when started by the server after a subrun (DAQ → Processing)
+- [ ] Strip map: the convertFile -vmm/-axis of the setup give the strip profiles expected (and which vmm-sdat version uses `-geo`)
 - [ ] Keep awake works on the DAQ PC (status line says *PC kept awake* during a run, no warning)
 - [ ] Pedestal on one VMM: values near 170 mV, like vmmsc
 - [ ] S-curve on one VMM: edges fitted, 50 % points close to vmmsc's
@@ -100,7 +102,7 @@ Second list (2026-12-13), not from BabyMIND; 14, 16, 17, 18 and 22 were chosen:
 | 14 | Noisy and dead channel finder (done) | Channels far from the median of their VMM, one-click mask | Small–medium | High |
 | 15 | Replay a recorded file | Open a pcapng of a past run in the Live monitor | Medium | Medium–high |
 | 16 | Rate per VMM over time (done) | Hit rate per VMM, so a VMM or hybrid that drops out shows | Small | Medium |
-| 17 | Strip hit map | Hits per detector strip and plane, from the `convertFile` detector mapping | Medium | Medium |
+| 17 | Strip hit map (done) | Hits per detector strip and plane, from the `convertFile` detector mapping | Medium | Medium |
 | 18 | Alarm notifications | Alarms and run errors by email, Slack/Mattermost or Telegram | Small | High for long runs |
 | 19 | Shift logbook | Notes on a timeline tagged with the run, editable comments, shift summary | Small | Medium |
 | 20 | Run queue | Several runs with different configurations one after another | Medium | Medium |
