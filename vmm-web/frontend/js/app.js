@@ -7,6 +7,23 @@ window.App = {
   acqRunning: false,
 };
 
+// ── Plot style: white, with a box around the axes, as in ROOT ─────────────────
+const _PLOT_AXIS = {
+  gridcolor: '#e4e4e4', zeroline: false, showline: true, mirror: true,
+  linecolor: '#000', ticks: 'inside', ticklen: 4, tickcolor: '#000',
+};
+const PLOT_LAYOUT = {
+  paper_bgcolor: '#fff', plot_bgcolor: '#fff',
+  font: { color: '#000', size: 11, family: 'DejaVu Sans, Tahoma, Arial, sans-serif' },
+  margin: { l: 50, r: 14, t: 12, b: 38 },
+  xaxis: _PLOT_AXIS, yaxis: _PLOT_AXIS,
+};
+// Plotly writes into the objects it is given, so nobody may change the shared ones
+Object.freeze(_PLOT_AXIS);
+Object.freeze(PLOT_LAYOUT);
+const PLOT_COLORS = ['#0033cc','#cc0000','#008800','#cc6600','#8800aa','#008b8b','#8b5a2b','#d0207a',
+                     '#5577ee','#ee6655','#55aa55','#ddaa00','#bb77dd','#44bbbb','#777777','#000000'];
+
 // ── Navigation ──────────────────────────────────────────────────────────────
 function navigate(pageId) {
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));

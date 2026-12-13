@@ -91,7 +91,7 @@ function renderHybridArea() {
   area.innerHTML = '';
 
   if (!App.config || !App.config.fecs || !App.config.fecs.length) {
-    area.innerHTML = '<span style="font-size:.72rem;color:var(--text-dim);font-style:italic">no config</span>';
+    area.innerHTML = 'no configuration';
     return;
   }
 
@@ -114,13 +114,6 @@ function renderHybridArea() {
     group.appendChild(lbl);
     group.appendChild(strip);
     area.appendChild(group);
-
-    // Separator between FECs
-    if (fec !== App.config.fecs[App.config.fecs.length - 1]) {
-      const sep = document.createElement('div');
-      sep.style.cssText = 'width:1px;height:26px;background:var(--border);margin:0 2px;align-self:flex-end;';
-      area.appendChild(sep);
-    }
   }
 }
 
@@ -142,6 +135,8 @@ function renderState(state) {
   const pill = document.getElementById('header-status');
   pill.textContent = state.busy ? state.busy.toUpperCase() : state.acq_running ? 'ACQ' : 'IDLE';
   pill.className = 'status-pill ' + (state.acq_running ? 'acq' : 'idle');
+  document.getElementById('status-config').textContent = !loaded ? 'No configuration'
+    : `${state.config_name} — ${state.configured ? 'sent to the FECs' : 'not sent to the FECs yet'}`;
   if (state.stats) updateAcqStats(state.stats);
   if (!state.acq_running && App.recording) onAcqStop();
   renderFecRack();

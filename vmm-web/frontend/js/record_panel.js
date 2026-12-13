@@ -144,8 +144,6 @@ function _startThroughput() {
 function _stopThroughput() {
   clearInterval(_recThrottleTimer);
   _recThrottleTimer = null;
-  const block = document.getElementById('stat-throughput-block');
-  if (block) block.style.opacity = '.35';
   const el = document.getElementById('stat-throughput');
   if (el) { el.textContent = '—'; }
   const u = document.getElementById('stat-throughput-unit');
@@ -153,11 +151,9 @@ function _stopThroughput() {
 }
 
 function _showThroughput(bps) {
-  const block  = document.getElementById('stat-throughput-block');
   const el     = document.getElementById('stat-throughput');
   const unitEl = document.getElementById('stat-throughput-unit');
-  if (!el || !unitEl || !block) return;
-  block.style.opacity = '1';
+  if (!el || !unitEl) return;
   if (bps < 1024) {
     el.textContent = bps.toFixed(0); unitEl.textContent = 'B/s';
   } else if (bps < 1048576) {
