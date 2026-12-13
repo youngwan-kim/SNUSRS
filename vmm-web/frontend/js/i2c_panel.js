@@ -21,19 +21,18 @@ document.getElementById('i2c-auto-chk').addEventListener('change', function() {
 });
 
 async function readI2C() {
-  if (!App.config) return;
-  const now = new Date();
+  if (!hasControl()) return;
+  try { await apiPost('/api/fec/i2c_status'); }
+  catch (e) { toast('ADC read error: ' + e.message, 'err'); }
+}
 
-  let results;
-  try {
-    results = (await apiPost('/api/fec/i2c_status')).readings;
-  } catch (e) {
-    toast('ADC read error: ' + e.message, 'err');
-    return;
-  }
-
-  renderI2CTable(results);
-  updateTempHistory(results, now);
+// Readings arrive with the state, so every window shows them
+let _lastReading = null;
+function renderReadings(readings) {
+  if (!readings || readings.time === _lastReading) return;
+  _lastReading = readings.time;
+  renderI2CTable(readings.values);
+  updateTempHistory(readings.values, new Date(readings.time * 1000));
   renderTempPlot();
 }
 

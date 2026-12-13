@@ -26,6 +26,7 @@ def exchange(data: bytes, dest_ip: str, dest_port: int) -> bytes | None:
     Send one command and return the reply, or None on timeout. Blocking.
     Datagrams from any other address or port are ignored.
     """
+    dest_port += settings.port_offset
     with command_lock, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         if hasattr(socket, "SO_REUSEPORT"):

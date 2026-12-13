@@ -1,12 +1,15 @@
 import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 WEB = Path(__file__).resolve().parents[1]
-os.environ["SNUSRS_REPLY_PORT"] = "16007"       # the simulated FEC uses 6007 on this machine
-os.environ["SNUSRS_REPLY_TIMEOUT"] = "0.3"
+# Own ports, so that the tests can run next to a server or simulator
+PORT_OFFSET, DATA_PORT = 20000, 26006
+os.environ.update(SNUSRS_PORT_OFFSET=str(PORT_OFFSET), SNUSRS_DATA_PORT=str(DATA_PORT),
+                  SNUSRS_REPLY_PORT="26107", SNUSRS_REPLY_TIMEOUT="0.3", SNUSRS_RECORDER="auto")
 sys.path[:0] = [str(WEB / "backend"), str(WEB), str(WEB.parent / "Scripts")]
 
 # 200-packet sample shipped with vmmsc, expected next to SNUSRS
@@ -27,3 +30,51 @@ def config():
     vmm = {"sg": 2, "sm5_sm0": 67, "sdt": 300, "sdp10": 300, "s10b": 1, "sbip": 1}
     return {"fecs": [{"fec": 2, "ip_fec": "127.0.0.1", "ip_daq": "127.0.0.1",
                       "hybrids": [{"hybrid": 0, "vmm0": dict(vmm), "vmm1": dict(vmm)}]}]}
+
+
+@pytest.fixture
+def sim(frames):
+    from sim.fec_simulator import FecSimulator
+    simulator = FecSimulator(frames, loop=False, data_port=DATA_PORT, port_offset=PORT_OFFSET)
+    yield simulator
+    simulator.close()
+
+
+@pytest.fixture
+def app(sim, tmp_path, monkeypatch):
+    """The application with fresh state and its files in a temporary folder."""
+    import core.auth
+    import main
+    import run.controller
+    from acquisition.monitor import get_monitor
+    from core.settings import settings
+    from core.state import daq
+    monkeypatch.setattr(settings, "config_dir", tmp_path / "configs")
+    monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
+    monkeypatch.setattr(settings, "password_file", tmp_path / "password.json")
+    monkeypatch.setattr(run.controller, "PAUSE_S", 0.1)
+    daq.__init__()
+    run.controller.run.__init__()
+    core.auth.access.__init__()
+    yield main.app
+    get_monitor().stop()
+
+
+@pytest.fixture
+def client(app):
+    """A client on the DAQ PC that has control."""
+    from fastapi.testclient import TestClient
+    with TestClient(app, client=("127.0.0.1", 50000)) as c:
+        c.headers["X-Control-Token"] = c.post("/api/control/take", json={"name": "test"}).json()["token"]
+        yield c
+
+
+def activate(client, config, **extra):
+    return client.put("/api/config/active", json={"config": config, "name": "test.json", **extra})
+
+
+def wait_until(condition, timeout=10):
+    end = time.time() + timeout
+    while not condition():
+        assert time.time() < end, "timed out"
+        time.sleep(0.05)

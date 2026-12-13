@@ -1,28 +1,28 @@
 """Acquisition control and live data."""
 import asyncio
 
-import anyio
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 
-from acquisition.monitor import PCAP_QUEUE_SIZE, get_monitor
-from acquisition.pcapng import file_header
+from acquisition.monitor import get_monitor
+from api.deps import CONTROL, MANUAL, no_run_but_locked
 from core.events import events
 from core.state import daq
 
 router = APIRouter(prefix="/api/acq", tags=["acq"])
 
 
-@router.post("/start")
+@router.post("/start", dependencies=MANUAL)
 async def acq_start():
     return await daq.start_acq()
 
 
-@router.post("/stop")
+# also possible while an error message waits, because the message may ask for it
+@router.post("/stop", dependencies=[*CONTROL, Depends(no_run_but_locked)])
 async def acq_stop(force: bool = False):
     return await daq.stop_acq(force)
 
 
-@router.post("/reset_histograms")
+@router.post("/reset_histograms", dependencies=MANUAL)
 async def reset_histograms():
     get_monitor().hist.reset()
     events.info("Histograms reset")
@@ -38,35 +38,6 @@ def acq_status():
 def acq_debug():
     """Packet counters, for diagnosing data reception."""
     return get_monitor().debug_snapshot()
-
-
-@router.websocket("/pcap/ws")
-async def pcap_ws(ws: WebSocket):
-    """Stream a pcapng file of the incoming data to the browser."""
-    await ws.accept()
-    monitor = get_monitor()
-    queue: asyncio.Queue = asyncio.Queue(maxsize=PCAP_QUEUE_SIZE)
-    dropped_before = monitor.pcap_dropped
-
-    async def send():
-        try:
-            await ws.send_bytes(file_header())
-            while True:
-                await ws.send_bytes(await queue.get())
-        except WebSocketDisconnect:
-            pass
-
-    monitor.register_pcap_client(queue, asyncio.get_running_loop())
-    try:
-        async with anyio.create_task_group() as tasks:
-            tasks.start_soon(send)
-            while (await ws.receive())["type"] != "websocket.disconnect":
-                pass
-            tasks.cancel_scope.cancel()
-    finally:
-        monitor.unregister_pcap_client(queue)
-        if dropped := monitor.pcap_dropped - dropped_before:
-            events.error(f"Recording is incomplete: {dropped} packets were dropped")
 
 
 @router.websocket("/ws")

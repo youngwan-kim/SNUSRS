@@ -1,9 +1,10 @@
 """Calibration endpoints."""
 from fastapi import APIRouter, HTTPException
 
+from api.deps import MANUAL
 from calibration.calib_engine import PULSER_DAC, THRESHOLD_DAC, sweep_dac
 
-router = APIRouter(prefix="/api/calib", tags=["calib"])
+router = APIRouter(prefix="/api/calib", tags=["calib"], dependencies=MANUAL)
 
 
 @router.post("/pulser_dac")
