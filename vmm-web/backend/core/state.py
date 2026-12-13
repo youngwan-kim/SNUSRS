@@ -4,6 +4,7 @@ known about the hardware, and whether acquisition is on.
 """
 import asyncio
 import copy
+import time
 from contextlib import asynccontextmanager
 
 from acquisition.monitor import get_monitor
@@ -14,6 +15,7 @@ from fec.i2c import mv_to_temperature, read_adc_mv
 from fec.socket import get_fec_socket
 
 LINKED = 3              # link states 3–5 mean linked, as in vmmsc
+DRAIN_S = 0.3           # wait for data still on the way after ACQ off
 MONITOR_NAMES = {64: "Pulser DAC", 65: "Threshold DAC", 66: "Bandgap", 67: "Temperature"}
 
 
@@ -51,6 +53,7 @@ class Daq:
         self.acq_running = False
         self.busy: str | None = None    # name of the operation in progress
         self.fecs: dict[str, dict] = {} # FEC number → {"reachable", "hybrids": {n: state}, "links"}
+        self.readings: dict | None = None       # last ADC readings: {"time", "values"}
         self._lock = asyncio.Lock()
 
     # ── configuration ────────────────────────────────────────────────────────
@@ -87,6 +90,7 @@ class Daq:
             "acq_running": self.acq_running,
             "busy": self.busy,
             "fecs": copy.deepcopy(self.fecs),
+            "readings": self.readings,
             "stats": get_monitor().hist.summary() if self.config else None,
         }
 
@@ -153,8 +157,8 @@ class Daq:
                 (events.warning if down else events.info)(f"FEC {number} link status: {text}")
             return {"ok": ok}
 
-    async def configure(self) -> dict:
-        async with self.operation("configuration"):
+    async def configure(self, wait: bool = False) -> dict:
+        async with self.operation("configuration", wait=wait):
             revision, all_ok = self.revision, True
             for number, controller in self.controllers():
                 try:
@@ -187,12 +191,13 @@ class Daq:
                 events.info(f"FEC {number} reset sent" + ("" if ok else " (no reply)"))
             return {"ok": True}
 
-    async def start_acq(self) -> dict:
-        async with self.operation("acquisition start"):
+    async def start_acq(self, reset: bool = True, wait: bool = False) -> dict:
+        """reset: clear the histograms."""
+        async with self.operation("acquisition start", wait=wait):
             if self.configured_revision != self.revision:
                 raise DaqError("Configure the FECs first: the active configuration was not sent yet")
             try:
-                get_monitor().start(self.config["fecs"][0].get("ip_daq") or "0.0.0.0")
+                get_monitor().start(reset)
             except OSError as exc:
                 raise DaqError(f"Cannot listen on data port {settings.data_port}: {exc}") from None
             fecs = self.controllers()
@@ -225,12 +230,14 @@ class Daq:
                 events.warning("Acquisition marked as stopped without confirmation")
                 self.configured_revision = None
             was_running, self.acq_running = self.acq_running, False
+            if was_running:
+                await asyncio.sleep(DRAIN_S)
             get_monitor().stop()
             if was_running:
                 for number in self.fecs:
                     self._set_hybrids(number, "unknown" if failed else "cfg")
                 stats = get_monitor().hist.summary()
-                events.info(f"Acquisition stopped: {stats['total_hits']} hits, "
+                events.info(f"Acquisition stopped: {stats['total_hits']} hits in the histograms, "
                             f"{stats['lost_frames']} lost frames")
             return {"ok": True}
 
@@ -253,6 +260,7 @@ class Daq:
                             "temp_c": (round(mv_to_temperature(mv), 1)
                                        if mv is not None and select == 67 else None),
                         }
+            self.readings = {"time": time.time(), "values": readings}
             return {"ok": all(r["raw_mv"] is not None for r in readings.values()),
                     "readings": readings}
 

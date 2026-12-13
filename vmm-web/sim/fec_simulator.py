@@ -33,7 +33,8 @@ def load_frames(path: str) -> list[bytes]:
 
 
 class FecSimulator:
-    def __init__(self, frames=(), ip="127.0.0.1", data_port=6006, rate_hz=200.0, loop=True):
+    def __init__(self, frames=(), ip="127.0.0.1", data_port=6006, rate_hz=200.0, loop=True,
+                 port_offset=0):
         self.frames, self.loop = list(frames), loop
         self.data_address = (ip, data_port)
         self.period = 1 / rate_hz
@@ -47,7 +48,7 @@ class FecSimulator:
         self._sockets = {}
         for port in (PORT_VMMAPP, PORT_S6, PORT_VMMASIC, PORT_I2C, PORT_FEC):
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.bind((ip, port))
+            s.bind((ip, port + port_offset))
             self._sockets[s] = port
         self._threads = [threading.Thread(target=f, daemon=True) for f in (self._serve, self._replay)]
         for t in self._threads:

@@ -121,31 +121,47 @@ function renderHybridArea() {
 
 function renderState(state) {
   App.acqRunning = state.acq_running;
-  const loaded = state.revision > 0;
-  const free = loaded && !state.busy;
+  const run = state.run, loaded = state.revision > 0, mine = hasControl();
+  const expert = document.getElementById('expert-chk').checked;
+  const free = mine && loaded && !state.busy;
+  const manual = free && !run.active && !run.message;     // would disturb a run
   const enable = (id, on) => { document.getElementById(id).disabled = !on; };
   enable('fec-ping-btn', free);
   enable('fec-link-btn', free);
   enable('i2c-read-btn', free);
-  enable('fec-config-btn', free && !state.acq_running);
-  enable('fec-reset-btn', free && !state.acq_running);
-  enable('acq-start-btn', free && state.configured && !state.acq_running);
-  enable('acq-stop-btn', loaded);     // always possible, also if the state is wrong
+  enable('fec-config-btn', manual && !state.acq_running);
+  enable('fec-reset-btn', manual && expert && !state.acq_running);
+  enable('acq-start-btn', manual && expert && state.configured && !state.acq_running);
+  // never hidden behind the expert switch while acquisition is on
+  enable('acq-stop-btn', mine && loaded && !run.active && (state.acq_running || expert));
+  enable('mon-reset-btn', manual);
+  enable('cfg-load-btn', mine && !run.active && !run.message);
+  enable('cfg-new-btn', mine && !run.active && !run.message);
+  enable('cfg-save-btn', mine && loaded);
+  enable('cfg-saveas-btn', mine && loaded);
+  enable('server-stop-btn', mine && App.local && !run.active);
 
   const pill = document.getElementById('header-status');
-  pill.textContent = state.busy ? state.busy.toUpperCase() : state.acq_running ? 'ACQ' : 'IDLE';
-  pill.className = 'status-pill ' + (state.acq_running ? 'acq' : 'idle');
+  pill.textContent = run.message ? 'ERROR' : run.active ? `RUN ${run.run}`
+    : state.busy ? state.busy.toUpperCase() : state.acq_running ? 'ACQ ON' : 'IDLE';
+  pill.className = 'status-pill ' + (run.message ? 'err' : state.acq_running ? 'acq' : 'idle');
+  document.title = (run.active ? `Run ${run.run} — ` : run.message ? 'ERROR — ' : '') + 'SNUSRS DAQ Control';
   document.getElementById('status-config').textContent = !loaded ? 'No configuration'
     : `${state.config_name} — ${state.configured ? 'sent to the FECs' : 'not sent to the FECs yet'}`;
+  document.getElementById('stat-disk').textContent =
+    run.file_bytes == null ? '—' : `${formatBytes(run.write_rate)}/s`;
   if (state.stats) updateAcqStats(state.stats);
-  if (!state.acq_running && App.recording) onAcqStop();
+  renderRun(state, enable);
+  renderReadings(state.readings);
   renderFecRack();
   renderHybridArea();
+  renderControl(state);
 }
+
+document.getElementById('expert-chk').addEventListener('change', () => { if (App.state) renderState(App.state); });
 
 // Called when another configuration becomes the local copy
 function onConfigReplaced() {
-  for (const id of ['cfg-save-btn', 'cfg-saveas-btn']) document.getElementById(id).disabled = false;
   document.getElementById('cfg-file-select').value = App.configFile || '';
   renderTree();
   renderChMap();
@@ -158,7 +174,7 @@ function onConfigReplaced() {
 
 async function fecCommand(path, done, failed) {
   try {
-    if (!App.acqRunning) await syncConfig();
+    if (!App.acqRunning && !App.state.run.active && !App.state.run.message) await syncConfig();
     const r = await apiPost(path);
     toast(r.ok ? done : failed, r.ok ? 'ok' : 'err');
     return r;

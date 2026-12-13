@@ -98,7 +98,7 @@ document.getElementById('mon-reset-btn').addEventListener('click', async () => {
 function _clearPlots() {
   _hitrateX = []; _hitrateY = [];
   _plotsInit = {};
-  ['plot-hitrate','plot-adc','plot-occupancy',
+  ['plot-hitrate','plot-run-rate','plot-run-adc','plot-adc','plot-occupancy',
    'plot-adc-vmm','plot-ch-adc-all'].forEach(id => {
     const el = document.getElementById(id);
     if (el) Plotly.purge(el);
@@ -146,9 +146,11 @@ function updatePlots(snap) {
   if (_hitrateX.length > 120) { _hitrateX.shift(); _hitrateY.shift(); }
 
   // Plots drawn while the page is hidden would get the wrong size
-  if (!document.getElementById('page-monitor').classList.contains('active')) return;
+  const visible = page => document.getElementById('page-' + page).classList.contains('active');
+  const onRunPage = visible('run');
+  if (!onRunPage && !visible('monitor')) return;
 
-  _ensurePlot('plot-hitrate',
+  _ensurePlot(onRunPage ? 'plot-run-rate' : 'plot-hitrate',
     [{ x: [..._hitrateX], y: [..._hitrateY], type: 'scatter', mode: 'lines',
        line: { color: PLOT_COLORS[0], width: 1.5 } }],
     { ..._LAYOUT_BASE,
@@ -170,7 +172,7 @@ function updatePlots(snap) {
     const xs = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
     const ys = snap.adc.slice(lo, hi + 1);
 
-    _ensurePlot('plot-adc',
+    _ensurePlot(onRunPage ? 'plot-run-adc' : 'plot-adc',
       [_histogram(xs, ys, PLOT_COLORS[0])],
       { ..._LAYOUT_BASE,
         xaxis: { ..._LAYOUT_BASE.xaxis, title: { text: 'ADC (counts)', font: { size: 10 } }, range: [lo, hi] },
@@ -178,6 +180,8 @@ function updatePlots(snap) {
       }
     );
   }
+
+  if (onRunPage) return;
 
   // ── Channel occupancy heatmap ─────────────────────────────────────────────
   const vmms = Object.keys(snap.channels_per_vmm);

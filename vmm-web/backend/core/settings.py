@@ -23,6 +23,16 @@ def _int(name: str, default: int) -> int:
 @dataclass
 class Settings:
     config_dir: Path = field(default_factory=_find_config_dir)
+    data_dir: Path = field(default_factory=lambda: Path(
+        os.environ.get("SNUSRS_DATA_DIR", "~/snusrs_data")).expanduser())
+    # auto: dumpcap, else tcpdump, else the built-in writer
+    recorder: str = field(default_factory=lambda: os.environ.get("SNUSRS_RECORDER", "auto"))
+    # Network interface for dumpcap/tcpdump. Empty: the one that leads to the FECs.
+    interface: str = field(default_factory=lambda: os.environ.get("SNUSRS_INTERFACE", ""))
+    password_file: Path = field(default_factory=lambda: Path(
+        os.environ.get("SNUSRS_PASSWORD_FILE", "~/.config/snusrs/password.json")).expanduser())
+    # Added to all FEC command ports, for a simulated FEC next to a real setup
+    port_offset: int = field(default_factory=lambda: _int("SNUSRS_PORT_OFFSET", 0))
     # Local port that FEC replies come back to. FECs expect 6007; only the simulator uses another.
     reply_port: int = field(default_factory=lambda: _int("SNUSRS_REPLY_PORT", 6007))
     data_port: int = field(default_factory=lambda: _int("SNUSRS_DATA_PORT", 6006))

@@ -41,6 +41,7 @@ document.querySelectorAll('nav a[data-page]').forEach(a => {
     navigate(a.dataset.page);
     if (a.dataset.page === 'chmap')  renderChMap();
     if (a.dataset.page === 'calib') renderCalib();
+    if (a.dataset.page === 'runs') loadRuns();
   });
 });
 
@@ -59,7 +60,10 @@ window.toast = toast;
 async function apiRequest(method, path, body) {
   const r = await fetch(path, {
     method,
-    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    headers: {
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(App.control ? { 'X-Control-Token': App.control.token } : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (r.ok) return r.json();
@@ -119,6 +123,7 @@ async function ownConfigChange(action) {
 // ── Server state and log ─────────────────────────────────────────────────────
 
 let _lastLogId = 0;
+let _firstState = true;
 
 function connectState() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -127,6 +132,7 @@ function connectState() {
   ws.onopen = () => {
     pill.textContent = 'connected'; pill.className = 'status-pill ok';
     _lastLogId = 0;
+    _firstState = true;
     document.getElementById('log-list').replaceChildren();
   };
   ws.onmessage = e => {
@@ -156,6 +162,10 @@ function _appendLog(entry) {
 function _applyState(state) {
   App.state = state;
   renderState(state);
+  if (_firstState) {
+    _firstState = false;
+    initControl();
+  }
   _followRevision();
 }
 
@@ -186,4 +196,4 @@ async function _followRevision() {
 window.addEventListener('load', connectState);
 
 // ── Default page ─────────────────────────────────────────────────────────────
-navigate('config');
+navigate('run');

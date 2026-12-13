@@ -3,15 +3,21 @@ import asyncio
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from core.auth import access
 from core.events import events
 from core.state import daq
+from run.controller import run
 
 router = APIRouter(prefix="/api", tags=["state"])
 
 
+def public_state() -> dict:
+    return {**daq.public(), "run": run.public(), "control": access.public()}
+
+
 @router.get("/state")
 async def get_state():
-    return daq.public()
+    return public_state()
 
 
 @router.get("/log")
@@ -26,7 +32,7 @@ async def state_ws(ws: WebSocket):
     last_id, last_state = 0, None
     try:
         while True:
-            state, entries = daq.public(), events.since(last_id)
+            state, entries = public_state(), events.since(last_id)
             if entries or state != last_state:
                 await ws.send_json({"state": state, "log": entries})
                 last_state = state

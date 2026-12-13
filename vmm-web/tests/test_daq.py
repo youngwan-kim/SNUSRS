@@ -1,41 +1,8 @@
 """End-to-end tests of the HTTP interface against the simulated FEC."""
-import struct
 import time
 
-import pytest
-from fastapi.testclient import TestClient
-from sim.fec_simulator import ADC_MV, PORT_VMMAPP, PORT_VMMASIC, FecSimulator
-
-
-@pytest.fixture
-def sim(frames):
-    simulator = FecSimulator(frames, loop=False)
-    yield simulator
-    simulator.close()
-
-
-@pytest.fixture
-def client(sim, tmp_path, monkeypatch):
-    import core.state
-    import main
-    from acquisition.monitor import get_monitor
-    from core.settings import settings
-    monkeypatch.setattr(settings, "config_dir", tmp_path)
-    core.state.daq.__init__()
-    with TestClient(main.app) as c:
-        yield c
-    get_monitor().stop()
-
-
-def activate(client, config, **extra):
-    return client.put("/api/config/active", json={"config": config, "name": "test.json", **extra})
-
-
-def wait_until(condition, timeout=10):
-    end = time.time() + timeout
-    while not condition():
-        assert time.time() < end, "timed out"
-        time.sleep(0.05)
+from conftest import activate, wait_until
+from sim.fec_simulator import ADC_MV, PORT_VMMAPP, PORT_VMMASIC
 
 
 def test_full_sequence(client, sim, config):
@@ -123,7 +90,7 @@ def test_temperature_is_only_reported_for_the_sensor(client, sim, config):
     assert readings["fec2_hyb0_vmm1"] == {"signal": "Channel 5", "raw_mv": ADC_MV, "temp_c": None}
 
 
-def test_config_files(client, config, tmp_path):
+def test_config_files(client, config):
     activate(client, config)
     assert client.post("/api/config/save", json={"filename": "a.json"}).status_code == 200
     assert client.get("/api/config/list").json() == ["a.json"]
@@ -135,19 +102,3 @@ def test_config_files(client, config, tmp_path):
 
 def test_disabled_calibrations(client, config):
     assert client.post("/api/calib/pedestal").status_code == 501
-
-
-def test_browser_recording(client, sim, config, tmp_path):
-    import debug_packet
-    activate(client, config)
-    client.post("/api/fec/configure")
-    with client.websocket_connect("/api/acq/pcap/ws") as ws:
-        data = ws.receive_bytes()
-        client.post("/api/acq/start")
-        for _ in range(199):
-            data += ws.receive_bytes()
-        client.post("/api/acq/stop")
-    (tmp_path / "x.pcapng").write_bytes(data)
-    counters = [struct.unpack(">I", debug_packet.extract_udp(l, p, 6006)[:4])[0]
-                for l, p in debug_packet.open_capture(str(tmp_path / "x.pcapng"))]
-    assert counters == list(range(199))

@@ -2,6 +2,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from api.deps import CONTROL, MANUAL
 from config.manager import list_configs, load_config, save_config
 from core.events import events
 from core.state import daq
@@ -38,13 +39,13 @@ def get_active():
     return _active()
 
 
-@router.put("/active")
+@router.put("/active", dependencies=MANUAL)
 async def put_active(req: ActiveConfig):
     daq.set_config(req.config, req.name, req.base_revision)
     return {"name": daq.config_name, "revision": daq.revision}
 
 
-@router.post("/load")
+@router.post("/load", dependencies=MANUAL)
 async def post_load(req: LoadRequest):
     try:
         config = load_config(req.filename)
@@ -57,7 +58,7 @@ async def post_load(req: LoadRequest):
     return _active()
 
 
-@router.post("/save")
+@router.post("/save", dependencies=CONTROL)
 async def post_save(req: SaveRequest):
     """Save the active configuration to a file."""
     if daq.config is None:

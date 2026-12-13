@@ -8,7 +8,6 @@ from collections import deque
 import numpy as np
 
 from acquisition.decoder import NotSRSData, decode_frame
-from acquisition.pcapng import packet_block, udp_packet
 from core.settings import settings
 
 log = logging.getLogger(__name__)
@@ -17,7 +16,6 @@ N_VMM = 16              # VMMs per FEC
 N_CH = 64
 RATE_WINDOW = 5         # seconds averaged for the displayed hit rate
 RECEIVE_BUFFER = 32 * 1024 * 1024
-PCAP_QUEUE_SIZE = 4096
 
 
 def vmm_key(fec_id: int, vmm: int) -> str:
@@ -37,6 +35,9 @@ class FecHistograms:
         self.frames = 0
         self.lost_frames = 0
         self._last_counter: int | None = None
+
+    def new_sequence(self):
+        self._last_counter = None
 
     def count_frame(self, counter: int):
         self.frames += 1
@@ -75,6 +76,15 @@ class Histograms:
             self.total_hits = 0
             self.start_time = time.time()
             self.stop_time: float | None = None
+
+    def resume(self):
+        """Continue filling after a pause. A jump of the frame counter in between is not a loss."""
+        with self._lock:
+            for fec in self._fecs.values():
+                fec.new_sequence()
+            self._recent.clear()
+            self.start_time = time.time()
+            self.stop_time = None
 
     def freeze(self):
         """Stop the clock when data taking ends; the histograms stay available."""
@@ -140,11 +150,9 @@ class AcqMonitor:
         self.hist = Histograms()
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
-        self._daq_ip = "0.0.0.0"
+        # Called with (datagram, sender) for everything received; used by the built-in recorder
+        self.sink = None
         self._debug = {}
-        self._pcap_lock = threading.Lock()
-        self._pcap_clients: dict = {}       # asyncio.Queue → event loop
-        self.pcap_dropped = 0
         self._reset_debug()
 
     def _reset_debug(self):
@@ -156,16 +164,20 @@ class AcqMonitor:
     def running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
-    def start(self, daq_ip: str = "0.0.0.0"):
-        """Clear the histograms and start listening. Raises OSError if the port is unavailable."""
+    def start(self, reset: bool = True):
+        """
+        Start listening. Raises OSError if the port is unavailable.
+        reset: clear the histograms; otherwise continue to fill them (next subrun of a run).
+        """
         if self.running:
             return
-        self._daq_ip = daq_ip
+        sock = self._open_socket()      # bind here, so that a failure reaches the caller
         self._stop.clear()
         self._reset_debug()
-        self.pcap_dropped = 0
-        self.hist.reset()
-        sock = self._open_socket()      # bind here, so that a failure reaches the caller
+        if reset:
+            self.hist.reset()
+        else:
+            self.hist.resume()
         self._thread = threading.Thread(target=self._run, args=(sock,), daemon=True)
         self._thread.start()
 
@@ -213,7 +225,8 @@ class AcqMonitor:
         debug = self._debug
         debug["pkts_received"] += 1
         debug["last_pkt_size"] = len(data)
-        self._forward_pcap(data, address)
+        if self.sink:
+            self.sink(data, address)
         try:
             frame = decode_frame(data)
         except NotSRSData as exc:
@@ -237,32 +250,7 @@ class AcqMonitor:
         return {"running": self.running, **self.hist.snapshot()}
 
     def debug_snapshot(self) -> dict:
-        return {"running": self.running, "pcap_dropped": self.pcap_dropped, **self._debug}
-
-    # ── browser recording ────────────────────────────────────────────────────
-
-    def register_pcap_client(self, queue, loop):
-        with self._pcap_lock:
-            self._pcap_clients[queue] = loop
-
-    def unregister_pcap_client(self, queue):
-        with self._pcap_lock:
-            self._pcap_clients.pop(queue, None)
-
-    def _forward_pcap(self, data: bytes, address: tuple[str, int]):
-        with self._pcap_lock:
-            if not self._pcap_clients:
-                return
-            packet = udp_packet(data, address, (self._daq_ip, settings.data_port))
-            block = packet_block(int(time.time() * 1e6), packet)
-            for queue, loop in self._pcap_clients.items():
-                loop.call_soon_threadsafe(self._enqueue, queue, block)
-
-    def _enqueue(self, queue, block: bytes):
-        if queue.full():
-            self.pcap_dropped += 1      # reported to the user; never drop silently
-        else:
-            queue.put_nowait(block)
+        return {"running": self.running, **self._debug}
 
 
 _monitor = AcqMonitor()

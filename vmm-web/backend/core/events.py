@@ -14,13 +14,25 @@ class EventLog:
         self._entries: deque[dict] = deque(maxlen=size)
         self._ids = itertools.count(1)
         self._lock = threading.Lock()
+        self._file = None
 
     def add(self, level: str, message: str) -> dict:
         with self._lock:
             entry = {"id": next(self._ids), "time": time.time(), "level": level, "message": message}
             self._entries.append(entry)
+            if self._file:
+                stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(entry["time"]))
+                self._file.write(f"{stamp}  {level.upper():<7}  {message}\n")
         log.log(_LEVELS[level], message)
         return entry
+
+    def copy_to(self, path=None):
+        """Also write new entries to this file (the log of a run), until called with None."""
+        new = open(path, "a", buffering=1) if path else None
+        with self._lock:
+            old, self._file = self._file, new
+        if old:
+            old.close()
 
     def info(self, message: str): self.add("info", message)
     def warning(self, message: str): self.add("warning", message)

@@ -45,7 +45,7 @@ button:disabled span { color: inherit; }
 button:focus-visible, select:focus-visible, nav a:focus-visible { outline: 1px dotted #000; outline-offset: -4px; }
 button.primary { font-weight: bold; }
 
-select, input[type=text], input[type=number] {
+select, input[type=text], input[type=number], input[type=password] {
   font: inherit; color: var(--text); background: var(--input-bg);
   padding: .22rem .4rem; border: 1px solid #8d8880; border-radius: 2px;
   box-shadow: inset 1px 1px 2px rgba(0,0,0,.18);
@@ -85,7 +85,6 @@ legend, .card-title, .plot-title { font-weight: bold; padding: 0 .35rem; }
   display: flex; flex-direction: column; gap: .5rem;
 }
 .button-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; }
-.button-grid .big { padding: .65rem 0; font-size: 1rem; font-weight: bold; }
 .button-grid .wide { grid-column: 1 / -1; }
 .ic-start { color: var(--ok); }
 .ic-stop { color: var(--err); }
@@ -95,6 +94,38 @@ legend, .card-title, .plot-title { font-weight: bold; padding: 0 .35rem; }
   background: var(--input-bg); border: 1px solid #8d8880; box-shadow: inset 1px 1px 2px rgba(0,0,0,.18);
   font-family: var(--mono); text-align: right; padding: .12rem .35rem;
 }
+
+#control-holder { margin-bottom: .35rem; }
+.check { display: flex; align-items: center; gap: .4rem; margin-bottom: .4rem; }
+.note { color: var(--text-dim); margin-top: .5rem; min-height: 1.3em; }
+
+/* Run page */
+.run-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: 0 .8rem; }
+.form-grid { display: grid; grid-template-columns: 7.5rem 1fr; gap: .4rem .5rem; align-items: center; }
+.form-grid + .form-grid { margin-top: .4rem; }
+.form-grid [hidden], .form-grid[hidden] { display: none; }
+#run-minutes, #run-seconds { width: 4rem; }
+.run-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.run-buttons .huge { padding: 1.2rem 0; font-size: 1.25rem; font-weight: bold; }
+.run-buttons .wide { grid-column: 1 / -1; padding: .45rem; }
+.run-progress { display: grid; grid-template-columns: auto 1fr; gap: 1rem; }
+#run-steps { list-style: none; line-height: 1.9; white-space: nowrap; color: var(--text-dim); }
+#run-steps li::before { content: '○ '; }
+#run-steps .current { color: var(--text); font-weight: bold; }
+#run-steps .current::before { content: '● '; color: var(--ok); }
+progress { width: 100%; height: 1.1rem; margin-top: .6rem; accent-color: var(--focus); }
+#run-message {
+  padding: .7rem .9rem; margin-bottom: 1rem; background: #fbe3e0; color: var(--err);
+  border: 2px solid var(--err); font-weight: bold; font-size: 1rem;
+}
+.table-wrap { max-height: 22rem; overflow: auto; background: #fff; border: 1px solid #8d8880; margin-bottom: 1.2rem; }
+table.list { width: 100%; border-collapse: collapse; cursor: default; }
+table.list th { position: sticky; top: 0; background: var(--button), var(--card); border: 1px solid var(--border); text-align: left; padding: .25rem .5rem; }
+table.list td { padding: .2rem .5rem; white-space: nowrap; }
+table.list tbody tr:nth-child(even) { background: #f3f5f9; }
+table.list tbody tr.status-error td:nth-child(9), table.list tbody tr.status-interrupted td:nth-child(9) { color: var(--err); font-weight: bold; }
+table.list tbody tr.selected { background: var(--focus); color: #fff; }
+#run-details { font-family: var(--mono); font-size: 11.5px; line-height: 1.5; overflow-x: auto; }
 
 /* Notebook: tabs on top of a raised page */
 #notebook { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: .5rem .6rem; }
@@ -153,13 +184,15 @@ main {
 }
 #toast.show { opacity: 1; }
 #toast.err { color: var(--err); font-weight: bold; }
-#help-dialog {
+dialog {
   margin: auto; width: 32rem; padding: 1rem 1.2rem; background: var(--bg); color: var(--text);
   border: 1px solid #555; box-shadow: 3px 3px 10px rgba(0,0,0,.45); line-height: 1.5;
 }
-#help-dialog h2 { font-size: 1rem; margin-bottom: .5rem; }
-#help-dialog ol { padding-left: 1.4rem; margin-bottom: .6rem; }
-#help-dialog form { text-align: right; margin-top: .6rem; }
+dialog h2 { font-size: 1rem; margin-bottom: .5rem; }
+dialog ol { padding-left: 1.4rem; margin-bottom: .6rem; }
+dialog p { margin-bottom: .6rem; }
+#help-dialog form, .dialog-buttons { text-align: right; margin-top: .6rem; }
+#control-dialog { width: 25rem; }
 
 /* ── 0/1 register switch: pressed in when 1 ─── */
 .bool-toggle { width: 34px; height: 21px; padding: 0; font-family: var(--mono); flex-shrink: 0; }
@@ -422,18 +455,13 @@ button.chmap-act-btn.dim-sm    { color: var(--text); }
 }
 .calib-stat-row b { color: var(--text); }
 
-/* ── Recording button active state ─────────────────────────────────────────── */
-button.recording {
-  color: var(--err); font-weight: bold;
-  animation: pulse .8s infinite;
-}
-
 /* ── Monitor grid ───────────────────────────── */
 .monitor-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
   gap: 1.1rem .8rem; padding-top: .5rem;
 }
+#page-run .monitor-grid { grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); }
 .plot-box { padding: .9rem .4rem .4rem; background: #fff; }
 .plot-title { background: linear-gradient(#f4f2ee 50%, #fff 50%); }
 
