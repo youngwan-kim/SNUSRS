@@ -4,15 +4,16 @@ As of 2026-12-13.
 
 ## Summary
 
-SNUSRS now has a BabyMIND-style DAQ program for VMM3a/SRS: run control with subruns, server-side recording, live monitoring, access control and the vmmsc calibrations. Phases 1–3 are done and tested against a simulated FEC (94 automated tests as of 2026-12-13). None of it has run on real hardware yet, so the next step is a check on the DAQ PC, then a choice among the extra features below.
+SNUSRS now has a BabyMIND-style DAQ program for VMM3a/SRS: run control with subruns, server-side recording, live monitoring, access control and the vmmsc calibrations. Phases 1–3 are done and tested against a simulated FEC (96 automated tests as of 2026-12-13). None of it has run on real hardware yet, so the next step is a check on the DAQ PC, then a choice among the extra features below.
 
-Housekeeping and alarms (features 1 and 2) followed on 2026-12-13, then the rate feed, keep awake, command log and automatic convertFile (3, 4, 8, 12). All work is in local commits on the `daq-gui` branch of SNUSRS. Nothing has been pushed.
+Housekeeping and alarms (features 1 and 2) followed on 2026-12-13, then the rate feed, keep awake, command log and automatic convertFile (3, 4, 8, 12), and per-channel views (9). All work is in local commits on the `daq-gui` branch of SNUSRS. Nothing has been pushed.
 
 ## Work done
 
 | Commit | Phase | What it added |
 | --- | --- | --- |
-| (this commit) | 4 | Status feeds (`/api/feed`, `/api/feed.txt`, Prometheus `/api/metrics`), PC kept awake while taking data, raw command log (file per day, View → Command log), convertFile after each subrun and Convert run in the history |
+| (this commit) | 4 | Channel panel on the Live monitor: charge, TDC and BCID spectra of one channel, chosen by clicking a heatmap. Histograms are now kept per channel and counted in batches (22 M hits/s on the Mac, was 15) |
+| c5dfc8c | 4 | Status feeds (`/api/feed`, `/api/feed.txt`, Prometheus `/api/metrics`), PC kept awake while taking data, raw command log (file per day, View → Command log), convertFile after each subrun and Convert run in the history |
 | fec52a8 | 4 | Housekeeping and alarms on the Live monitor tab: FEC and hybrid firmware, hybrid IDs, temperatures with history, frames and lost frames per FEC; latching alarms that block Start Run and can stop a run; `housekeeping.csv` and hardware info per run. The FEC status and Temperature tabs were removed |
 | 4c8c702 | 3 | Calibration page says so when the running server is older than the page |
 | dbdfb6e | 3 | Calibrations: pedestal, threshold (measure, calibrate in mV, trim noisy channels), S-curve, reset and TP latency, pulser and threshold DAC. Work on a copy of the configuration, Apply to keep the result, results saved as JSON. Simulator models chips with known true values |
@@ -85,7 +86,7 @@ The run control of BabyMIND is already covered. These are the remaining BabyMIND
 | 6 | Trigger and spill handling | MCB, SYNC, Start/Stop Trigger | Count triggers per subrun, start a subrun on the first trigger, record spill numbers. Only with an external trigger or spill signal | Medium | Depends on setup |
 | 7 | Run information inside the files | SetRunProperties | Run number, type and comment as a comment in each pcapng file | Small | Low |
 | 8 | Command log (done) | DAQ server logger | Raw log of every command and FEC reply with timestamps, for debugging hardware faults | Small | Medium |
-| 9 | Per-channel views | UNIGE FrontEnd board tabs | Click a channel to see its charge and time spectra | Medium | Medium |
+| 9 | Per-channel views (done) | UNIGE FrontEnd board tabs | Click a channel to see its charge and time spectra | Medium | Medium |
 | 10 | Reference histograms | UNIGE FrontEnd | Save a good histogram set and overlay it on the live one | Medium | Medium |
 | 11 | Online clustering | Phase 4 plan | Clusters per event in the live monitor (the vmmsc menu entry does nothing today) | Large | Depends on use |
 | 12 | Automatic convertFile (done) | Phase 4 plan | Run `convertFile` on each subrun file after it closes | Small | Medium |
@@ -96,7 +97,7 @@ The run control of BabyMIND is already covered. These are the remaining BabyMIND
 2. ~~Housekeeping and alarms (1) and the FEC status panel (2)~~: done.
 3. ~~Small additions: keep awake (4), rate feed (3), command log (8), automatic convertFile (12)~~: done. One-click start (5) is left; it needs the DAQ PC's operating system.
 4. Trigger and spill handling (6), if the setup has a trigger or spill signal.
-5. Per-channel views (9) and reference histograms (10), after the first real runs show what people look at.
+5. ~~Per-channel views (9)~~: done. Reference histograms (10), after the first real runs show what a good run looks like.
 6. Online clustering (11), if wanted.
 
 Each step ends with tests, a check in the browser, a local commit and a stop for review.

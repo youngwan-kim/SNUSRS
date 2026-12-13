@@ -99,7 +99,7 @@ function _clearPlots() {
   _hitrateX = []; _hitrateY = [];
   _plotsInit = {};
   ['plot-hitrate','plot-run-rate','plot-run-adc','plot-adc','plot-occupancy',
-   'plot-adc-vmm','plot-ch-adc-all'].forEach(id => {
+   'plot-adc-vmm','plot-ch-adc-all', ...CHANNEL_PLOTS].forEach(id => {
     const el = document.getElementById(id);
     if (el) Plotly.purge(el);
   });
@@ -121,12 +121,14 @@ function _clearPlots() {
 let _plotsInit = {};
 let _hitrateX = [], _hitrateY = [];
 
-function _ensurePlot(id, data, layout) {
+// onClick(point): called when a point of the plot is clicked
+function _ensurePlot(id, data, layout, onClick) {
   const el = document.getElementById(id);
   if (!el) return;
   const opts = { responsive: true, displayModeBar: false };
   if (!_plotsInit[id]) {
     Plotly.newPlot(el, data, layout, opts);
+    if (onClick) el.on('plotly_click', e => e.points.length && onClick(e.points[0]));
     _plotsInit[id] = true;
   } else {
     Plotly.react(el, data, layout, opts);
@@ -195,7 +197,8 @@ function updatePlots(snap) {
         xaxis: { ..._LAYOUT_BASE.xaxis, title: { text: 'channel', font: { size: 10 } } },
         yaxis: { ..._LAYOUT_BASE.yaxis },     // a copy: Plotly stores the axis type in it
         margin: { ..._LAYOUT_BASE.margin, l: 90 },
-      }
+      },
+      point => selectChannel(vmms[point.pointIndex[0]], point.x, true)
     );
   }
 
@@ -210,9 +213,11 @@ function updatePlots(snap) {
     Array.from({ length: 128 }, (_, i) => i * 32), 'BCID');
   _updateVmmHistogram('plot-tdc-vmm', snap.tdc_per_vmm,
     Array.from({ length: 256 }, (_, i) => i), 'TDC');
+
+  updateChannelView(snap);
 }
 
-// Keys from the server look like "2.5": FEC 2, VMM 5
+// Keys from the server look like "2.5": FEC 2, VMM 5 (the FEC ID in the data: last IP byte modulo 16)
 function vmmLabel(key) {
   const [fec, vmm] = key.split('.');
   return `FEC ${fec} VMM ${vmm}`;
@@ -347,7 +352,8 @@ function _updateChAdcPlots(snap) {
       [{ z: mat, x: chLabels, y: _ADC_BIN_LABELS,
          type: 'heatmap', colorscale: 'Viridis', showscale: true,
          colorbar: heatColorbar }],
-      heatLayout
+      heatLayout,
+      point => selectChannel(vid, point.x, true)
     );
   }
 }

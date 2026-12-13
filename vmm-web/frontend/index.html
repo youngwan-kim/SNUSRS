@@ -345,6 +345,23 @@
         </div>
       </div>
 
+      <!-- One channel: choose it here, or click a channel in a heatmap -->
+      <div class="card" id="ch-view">
+        <div class="card-title">Channel</div>
+        <div class="toolbar ch-tools">
+          <label for="ch-vmm">VMM</label><select id="ch-vmm"><option value="">no data yet</option></select>
+          <label for="ch-num">Channel</label>
+          <button id="ch-prev" title="Previous channel">◀</button><input type="number" id="ch-num" min="0" max="63" value="0"><button id="ch-next" title="Next channel">▶</button>
+          <span class="note" id="ch-info">Click a channel in a heatmap or in Hits per channel.</span>
+        </div>
+        <div class="monitor-grid ch-grid">
+          <div class="plot-box"><div class="plot-title">Hits per channel (click to choose)</div><div id="plot-chv-hits" style="height:220px"></div></div>
+          <div class="plot-box"><div class="plot-title">Charge (ADC)</div><div id="plot-chv-adc" style="height:220px"></div></div>
+          <div class="plot-box"><div class="plot-title">Fine time (TDC)</div><div id="plot-chv-tdc" style="height:220px"></div></div>
+          <div class="plot-box"><div class="plot-title">Coarse time (BCID)</div><div id="plot-chv-bcid" style="height:220px"></div></div>
+        </div>
+      </div>
+
       <!-- Per-VMM channel×ADC heatmaps (dynamically populated) -->
       <div id="plot-ch-adc-per-vmm" class="monitor-grid" style="margin-top:.75rem"></div>
     </div>
@@ -499,6 +516,7 @@
 <script src="/static/js/chmap_panel.js"></script>
 <script src="/static/js/fec_panel.js"></script>
 <script src="/static/js/monitor.js"></script>
+<script src="/static/js/channel_view.js"></script>
 <script src="/static/js/hk_panel.js"></script>
 <script src="/static/js/calib_panel.js"></script>
 <script src="/static/js/tools_panel.js"></script>

@@ -86,6 +86,10 @@ Every command sent to a FEC and every reply is logged in hex, with the time in m
 
 While a run, a calibration or acquisition is on, the server keeps the PC from going to sleep (`caffeinate` on macOS, `systemd-inhibit` on Linux, the system call on Windows). The status line says *PC kept awake*. If that is not possible, a warning says so; switch off sleep in the system settings then. Screen locking is not affected.
 
+## One channel
+
+The **Channel** panel on the Live monitor tab shows the charge (ADC), fine time (TDC) and coarse time (BCID) spectra of one channel, with its hits, means and its mask, trim and test pulse in the active configuration. Choose the VMM and channel there, step with ◀ ▶, or click a channel in *Channel occupancy*, in a *Channel × ADC* heatmap or in *Hits per channel*. The spectra add up like the other histograms and are cleared with them.
+
 ## Housekeeping and alarms
 
 The **Live monitor** tab shows each FEC and hybrid: link, firmware, ID, VMM temperatures, frames and lost frames. During runs the server checks the links and reads the temperatures every 30 s, and watches the data of each FEC every second. A problem raises an alarm:
