@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 
 from acquisition.channel_check import CheckParams, check
 from acquisition.monitor import get_monitor
+from acquisition.strips import StripMap, strips
 from api.deps import CONTROL, MANUAL, no_run_but_locked
 from core.events import events
 from core.state import DaqError, daq
@@ -30,9 +31,25 @@ async def reset_histograms():
     return {"ok": True}
 
 
+def _snapshot() -> dict:
+    snap = get_monitor().snapshot()
+    return snap | {"strips": strips.profiles(snap["channels_per_vmm"])}
+
+
 @router.get("/status")
 def acq_status():
-    return get_monitor().snapshot()
+    return _snapshot()
+
+
+@router.get("/strip_map")
+def get_strip_map():
+    return {**strips.map.model_dump(), "planes": strips.map.planes()}
+
+
+@router.put("/strip_map", dependencies=CONTROL)
+async def put_strip_map(new: StripMap):
+    strips.set(new)
+    return {**new.model_dump(), "planes": new.planes()}
 
 
 @router.get("/channel")
@@ -62,7 +79,7 @@ async def acq_ws(ws: WebSocket):
     await ws.accept()
     try:
         while True:
-            await ws.send_json(get_monitor().snapshot())
+            await ws.send_json(_snapshot())
             await asyncio.sleep(1.0)
     except WebSocketDisconnect:
         pass

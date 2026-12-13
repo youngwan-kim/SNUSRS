@@ -92,6 +92,7 @@ function renderState(state) {
   renderHousekeeping(state, enable);
   renderTools(state, enable);
   renderChannelCheck(state, enable);
+  enable('strip-save', hasControl());
   renderHybridArea();
   renderControl(state);
 }

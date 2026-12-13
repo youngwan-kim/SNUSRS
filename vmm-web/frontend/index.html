@@ -350,6 +350,16 @@
         </div>
       </div>
 
+      <!-- Hits per detector strip, after the convertFile map -->
+      <div class="card" id="strip-view">
+        <div class="card-title">Detector strips</div>
+        <div class="toolbar">
+          <button id="strip-map-btn">Strip map…</button>
+          <span class="note" id="strip-note">No strip map yet. Enter the -vmm and -axis of your convertFile command under Strip map.</span>
+        </div>
+        <div class="monitor-grid" id="strip-plots"></div>
+      </div>
+
       <!-- One channel: choose it here, or click a channel in a heatmap -->
       <div class="card" id="ch-view">
         <div class="card-title">Channel</div>
@@ -513,6 +523,26 @@
   </div>
 </dialog>
 
+<dialog id="strip-dialog">
+  <h2>Strip map</h2>
+  <form method="dialog" id="strip-form">
+    <p class="note">Written like the options of convertFile. <code>-vmm</code>: [detector, plane, fec, vmm] for every VMM,
+      where fec is the FEC ID in the data (10.0.0.2 is 2). The VMMs of a plane follow each other in this order,
+      64 strips each. <code>-axis</code>: [[detector, plane], 1] counts the strips of that plane from the other end.</p>
+    <div class="form-grid">
+      <label for="strip-vmm">-vmm</label><textarea id="strip-vmm" rows="3" spellcheck="false"></textarea>
+      <label for="strip-axis">-axis</label><input type="text" id="strip-axis" spellcheck="false">
+      <span></span><label class="check"><input type="checkbox" id="strip-swap"> Odd and even channels swapped (gem_swapped)</label>
+      <span></span><span><button type="button" id="strip-fill-btn">Fill in from the configuration</button></span>
+    </div>
+    <p class="note">For convertFile: <code id="strip-args"></code></p>
+    <div class="dialog-buttons">
+      <button value="ok" class="primary" id="strip-save">Save</button>
+      <button value="cancel" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="feeds-dialog">
   <h2>Status feeds</h2>
   <p>Programs and terminals can follow the DAQ without the interface. Anyone on the network can read them.</p>
@@ -542,6 +572,7 @@
 <script src="/static/js/monitor.js"></script>
 <script src="/static/js/channel_view.js"></script>
 <script src="/static/js/channel_check.js"></script>
+<script src="/static/js/strips.js"></script>
 <script src="/static/js/hk_panel.js"></script>
 <script src="/static/js/calib_panel.js"></script>
 <script src="/static/js/tools_panel.js"></script>

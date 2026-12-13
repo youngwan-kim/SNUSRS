@@ -13,6 +13,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from acquisition.strips import strips
 from api.routes_acq import router as acq_router
 from api.routes_calib import router as calib_router
 from api.routes_config import router as config_router
@@ -36,6 +37,7 @@ from run.processing import processor
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     run.recover()
+    strips.load()
     housekeeping.start()
     processor.start()
     keep_awake.start(lambda: run.active or calibration.active or daq.acq_running)

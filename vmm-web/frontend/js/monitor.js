@@ -110,6 +110,7 @@ function _clearPlots() {
   _vmmPlotIds.clear();
   const wrap = document.getElementById('plot-ch-adc-per-vmm');
   if (wrap) wrap.innerHTML = '';
+  clearStripPlots();
   ['plot-bcid-vmm', 'plot-tdc-vmm'].forEach(id => {
     const el = document.getElementById(id);
     if (el) Plotly.purge(el);
@@ -218,6 +219,7 @@ function updatePlots(snap) {
     Array.from({ length: 256 }, (_, i) => i), 'TDC');
 
   updateChannelView(snap);
+  updateStripPlots(snap.strips);
 }
 
 function _updateRatePerVmm(rates) {
