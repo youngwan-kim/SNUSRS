@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from api.deps import CONTROL
+from core.housekeeping import housekeeping
 from run import store
 from run.controller import run
 
@@ -19,6 +20,7 @@ class RunRequest(BaseModel):
 
 @router.post("/start", dependencies=CONTROL)
 async def start(req: RunRequest):
+    housekeeping.require_acknowledged()
     return run.start(**req.model_dump())
 
 

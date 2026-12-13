@@ -224,45 +224,6 @@ dialog p { margin-bottom: .6rem; }
 .hyb-slot .slot-idx { font-size: .55rem; opacity: .7; }
 .hyb-slot .slot-ic  { font-size: .7rem; line-height: 1; }
 
-/* ── FEC rack diagram ───────────────────────── */
-.fec-rack {
-  display: flex; flex-direction: column; gap: .75rem;
-  margin-top: .5rem;
-}
-.fec-card {
-  background: var(--input-bg);
-  border: 1px solid var(--border);
-  border-radius: 2px;
-  padding: .6rem .9rem;
-  display: flex; flex-direction: column; gap: .5rem;
-}
-.fec-card-header {
-  display: flex; align-items: center; gap: .75rem;
-}
-.fec-card-id {
-  font-family: var(--mono); font-size: .78rem; font-weight: 700;
-  color: var(--text);
-}
-.fec-card-ip {
-  font-family: var(--mono); font-size: .72rem; color: var(--text-dim);
-}
-.fec-card .hyb-strip .hyb-slot {
-  width: 38px; height: 38px; font-size: .65rem;
-}
-.fec-card .hyb-slot .slot-idx { font-size: .58rem; }
-.hyb-slot-label {
-  font-size: .6rem; color: var(--text-dim);
-  text-align: center; margin-top: .15rem; font-family: var(--mono);
-}
-
-.fec-ping-dot {
-  width: 11px; height: 11px; border-radius: 50%; border: 1px solid #555;
-  background: var(--hyb-unknown); flex-shrink: 0;
-  transition: background .3s;
-}
-.fec-ping-dot.ok  { background: var(--ok); }
-.fec-ping-dot.err { background: var(--err); }
-
 /* ── Page visibility ───────────────────────── */
 .page { display: none; }
 .page.active { display: block; }
@@ -457,3 +418,33 @@ button.chmap-act-btn.dim-sm    { color: var(--text); }
   #control-panel { width: auto; padding-right: .6rem; overflow: visible; }
   #notebook { flex: none; min-height: 70vh; }
 }
+
+/* ── Housekeeping and alarms (Live monitor tab, left panel) ─────────────── */
+.hk-top { display: grid; grid-template-columns: minmax(0, 3fr) minmax(16rem, 2fr); gap: .75rem; margin-bottom: .75rem; }
+.hk-top .card { display: flex; flex-direction: column; }
+.hk-top .table-wrap { max-height: 16rem; overflow: auto; }
+.hk-tools { margin: .5rem 0 0; align-items: center; }
+.hk-tools .note { margin: 0 0 0 .5rem; }
+#hk-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+#hk-table td.mono { font-family: var(--mono); }
+#hk-table tr.hk-fec td { font-weight: bold; background: #e8ecf3; }
+#hk-table td.hk-hyb { padding-left: 1.4rem; }
+#hk-table .dim, #alarm-list .dim { color: var(--text-dim); font-weight: normal; }
+.hk-warn { color: var(--warn); font-weight: bold; }
+.hk-err { color: var(--err); font-weight: bold; }
+#alarm-list { list-style: none; flex: 1; min-height: 4rem; max-height: 14rem; overflow: auto;
+  border: 1px solid var(--border); background: #fff; padding: .2rem .4rem; }
+#alarm-list li { padding: .15rem 0; border-bottom: 1px dotted var(--border); }
+#alarm-list li:last-child { border-bottom: none; }
+#alarm-list .alarm-time { font-family: var(--mono); color: var(--text-dim); margin-right: .3rem; }
+li.alarm-error { color: var(--err); font-weight: bold; }
+li.alarm-warning { color: var(--warn); }
+li.alarm-done { opacity: .65; font-weight: normal; }
+#alarm-summary { color: var(--text-dim); }
+#alarm-summary.alarm-warning { color: var(--warn); font-weight: bold; }
+#alarm-summary.alarm-error { color: var(--err); font-weight: bold; }
+#alarm-box.alarm-on { border-color: var(--err); background: #fbe3e0; }
+#alarm-dialog { width: 32rem; }
+#alarm-dialog .form-grid { grid-template-columns: 12rem 1fr; }
+#alarm-dialog .form-grid input[type=number] { width: 5.5rem; }
+@media (max-width: 1100px) { .hk-top { grid-template-columns: 1fr; } }

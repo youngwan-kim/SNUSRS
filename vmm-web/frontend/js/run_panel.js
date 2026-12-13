@@ -81,7 +81,8 @@ function renderRun(state, enable) {
   _wasActive = run.active;
 
   const ready = mine && state.revision > 0 && !run.active && !run.message;
-  enable('run-start-btn', ready && !state.acq_running && !state.busy);
+  const alarm = state.housekeeping?.blocking;
+  enable('run-start-btn', ready && !alarm && !state.acq_running && !state.busy);
   enable('run-stop-btn', mine && run.active && !run.stopping);
   enable('run-ack-btn', mine && !!run.message);
   document.querySelectorAll('#run-settings input').forEach(i => { i.disabled = run.active; });
@@ -92,6 +93,7 @@ function renderRun(state, enable) {
       : run.message ? 'Read the message and press Message Acknowledged.'
       : run.active ? ''
       : !state.revision ? 'Load a configuration first (Configuration tab).'
+      : alarm ? 'Acknowledge the alarms first (Live monitor tab).'
       : state.acq_running ? 'Acquisition is on. Press Stop ACQ first.' : '';
 
   const box = document.getElementById('run-message');

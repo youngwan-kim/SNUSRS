@@ -70,7 +70,8 @@ async function apiRequest(method, path, body) {
   let message = `${r.status} ${r.statusText}`;
   try {
     const { detail } = await r.json();
-    if (detail) message = typeof detail === 'string' ? detail : JSON.stringify(detail);
+    if (Array.isArray(detail)) message = detail.map(d => d.msg.replace(/^Value error, /, '')).join('; ');
+    else if (detail) message = typeof detail === 'string' ? detail : JSON.stringify(detail);
   } catch (e) { /* not JSON: keep the status text */ }
   throw new Error(message);
 }

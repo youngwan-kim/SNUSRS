@@ -39,7 +39,7 @@ Otherwise tcpdump is tried, then the built-in recorder. The built-in one needs n
 Close vmmsc first: both programs use UDP ports 6006 and 6007.
 
 1. `.venv/bin/python desktop.py` opens the window and starts the server if needed. Or run `./start.sh` and open `http://<DAQ PC>:8080`.
-2. **Configuration**: load a file. **Check links**.
+2. **Configuration**: load a file. **Check links**: this also reads the FEC and hybrid firmware versions and the hybrid IDs, shown on the **Live monitor** tab.
 3. **Run**: fill in the settings, **Start Run**. Each subrun goes to its own file.
 4. After an error, read the message and press **Message Acknowledged**.
 
@@ -48,11 +48,30 @@ Stop the server with *File → Stop DAQ server*, or Ctrl+C in the terminal. A ru
 Files of a run:
 
 ```
-~/snusrs_data/<run type>/Run_0033/run.json, config.json, run.log
+~/snusrs_data/<run type>/Run_0033/run.json, config.json, run.log, housekeeping.csv
                                   SubRun_000/Run_0033_SubRun_000_<time>.pcapng
 ```
 
+`run.json` also holds the firmware versions and hybrid IDs known at the start, and `housekeeping.csv` the VMM temperatures read during the run.
+
 Continue with `convertFile` as in step 6 above.
+
+## Housekeeping and alarms
+
+The **Live monitor** tab shows each FEC and hybrid: link, firmware, ID, VMM temperatures, frames and lost frames. During runs the server checks the links and reads the temperatures every 30 s, and watches the data of each FEC every second. A problem raises an alarm:
+
+| Alarm | Level |
+|---|---|
+| FEC does not answer, hybrid link lost | error |
+| VMM temperature above the error limit (70 °C) | error |
+| VMM temperature above the warning limit (60 °C) | warning |
+| No frames from a FEC for 30 s while acquisition is on | error |
+| Lost frames in one interval | warning |
+| No reply from a VMM's ADC | warning |
+
+Alarms stay, also when their cause is gone, until somebody presses **Acknowledge**. No run starts while an error alarm is not acknowledged. With *An error alarm stops the run* set, an error also ends the run and locks the controls like any run error. The limits, and whether the hardware is read during runs, always or only with **Read now**, are under *DAQ → Alarm settings*, saved in `~/snusrs_data/housekeeping.json`.
+
+A temperature is only read for a VMM whose `sm5_sm0` is 67; for other values the table shows what the monitoring output carries. Not yet checked on hardware: whether a FEC sends frames while no hits arrive. If it does not, a quiet run (e.g. cosmics with few hits) needs *No data* set longer or to 0.
 
 ## Who can control
 

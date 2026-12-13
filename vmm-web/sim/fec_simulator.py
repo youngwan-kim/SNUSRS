@@ -24,6 +24,8 @@ from sim.chips import TEMPERATURE_MV as ADC_MV, Detector  # noqa: E402
 
 PORT_VMMAPP, PORT_S6, PORT_VMMASIC, PORT_I2C, PORT_FEC = 6600, 6602, 6603, 6604, 6007
 REG_ACQ, REG_LINK = 15, 16
+FIRMWARE, MAC = 0x00010203, (0x00504F, 0x112233)     # FEC system registers
+HYBRID_FIRMWARE = 0x48594201
 HYBRID_OF_I2C_LINE = [3, 2, 1, 0, 7, 6, 5, 4]
 TICK_S = 0.01
 
@@ -79,12 +81,28 @@ class FecSimulator:
                 value = self._execute(port, data)
                 if port not in self.mute:
                     # echo of the header, then status and value words
-                    s.sendto(data[:16] + struct.pack(">II", 0, value), address)
+                    reply = value if isinstance(value, bytes) else data[:16] + struct.pack(">II", 0, value)
+                    s.sendto(reply, address)
 
-    def _execute(self, port: int, data: bytes) -> int:
+    def _execute(self, port: int, data: bytes) -> int | bytes:
         if port == PORT_I2C:
-            line, address = data[6].bit_length() - 1, data[7] >> 1      # 72, 73: ADC of VMM 0, 1
-            return round(self.detector.chip(2 * HYBRID_OF_I2C_LINE[line] + address - 72).monitor_mv()) << 4
+            line, address = data[6].bit_length() - 1, data[7] >> 1
+            hybrid, reading = HYBRID_OF_I2C_LINE[line], data[7] & 1
+            if address in (72, 73):     # ADC of VMM 0, 1
+                return round(self.detector.chip(2 * hybrid + address - 72).monitor_mv()) << 4
+            if not reading:
+                return 0
+            if address == 65:
+                return HYBRID_FIRMWARE
+            if address == 66:
+                return hybrid            # geographical position
+            if address == 88:           # ID chip, 4 bytes at a time
+                return 0x10000000 * (hybrid + 1) + struct.unpack_from(">I", data, 16)[0]
+            return 0
+        if port == PORT_FEC and data[8] == 0xBB:     # system registers
+            addresses = struct.unpack_from(f">{(len(data) - 16) // 4}I", data, 16)
+            values = {0: FIRMWARE, 1: MAC[0], 2: MAC[1], 3: 0x7F000001, 10: 0x7F000001}
+            return data[:16] + b"".join(struct.pack(">II", a, values.get(a, 0)) for a in addresses)
         if port == PORT_VMMASIC:
             self.detector.configure(data)
         if port == PORT_VMMAPP:

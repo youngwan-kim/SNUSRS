@@ -56,6 +56,7 @@ def app(request, tmp_path, monkeypatch):
         request.getfixturevalue("sim")
     import calibration.controller
     import core.auth
+    import core.housekeeping
     import main
     import run.controller
     from acquisition.monitor import get_monitor
@@ -69,6 +70,9 @@ def app(request, tmp_path, monkeypatch):
     run.controller.run.__init__()
     core.auth.access.__init__()
     calibration.controller.calibration.__init__()
+    core.housekeeping.housekeeping.__init__()
+    monkeypatch.setattr(core.housekeeping, "TICK_S", 0.05)
+    monkeypatch.setattr(core.housekeeping, "RETRY_S", 0.1)
     yield main.app
     get_monitor().stop()
 

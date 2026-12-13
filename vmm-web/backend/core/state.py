@@ -11,12 +11,13 @@ from acquisition.monitor import get_monitor
 from core.events import events
 from core.settings import settings
 from fec.config_module import FECController
-from fec.i2c import mv_to_temperature, read_adc_mv
+from fec.i2c import mv_to_temperature, read_adc_mv, read_hybrid_info
 from fec.socket import get_fec_socket
 
 LINKED = 3              # link states 3–5 mean linked, as in vmmsc
 DRAIN_S = 0.3           # wait for data still on the way after ACQ off
 MONITOR_NAMES = {64: "Pulser DAC", 65: "Threshold DAC", 66: "Bandgap", 67: "Temperature"}
+TEMPERATURE = 67        # sm5_sm0 that puts the temperature on the monitoring output
 
 
 class DaqError(Exception):
@@ -52,7 +53,8 @@ class Daq:
         self.configured_revision: int | None = None
         self.acq_running = False
         self.busy: str | None = None    # name of the operation in progress
-        self.fecs: dict[str, dict] = {} # FEC number → {"reachable", "hybrids": {n: state}, "links"}
+        # FEC number → {"reachable", "hybrids": {n: state}, "links", "system", "hybrid_info": {n: …}}
+        self.fecs: dict[str, dict] = {}
         self.readings: dict | None = None       # last ADC readings: {"time", "values"}
         self._lock = asyncio.Lock()
 
@@ -75,10 +77,14 @@ class Daq:
         self.revision += 1
         known = {str(f["fec"]): {str(h["hybrid"]) for h in f.get("hybrids", [])}
                  for f in config["fecs"]}
+        old = self.fecs
         self.fecs = {
-            number: {"reachable": self.fecs.get(number, {}).get("reachable"),
-                     "links": self.fecs.get(number, {}).get("links"),
-                     "hybrids": dict.fromkeys(hybrids, "unknown")}
+            number: {"reachable": old.get(number, {}).get("reachable"),
+                     "links": old.get(number, {}).get("links"),
+                     "system": old.get(number, {}).get("system"),
+                     "hybrids": dict.fromkeys(hybrids, "unknown"),
+                     "hybrid_info": {h: i for h, i in old.get(number, {}).get("hybrid_info", {}).items()
+                                     if h in hybrids}}
             for number, hybrids in known.items()
         }
 
@@ -135,27 +141,60 @@ class Daq:
 
     async def check_links(self) -> dict:
         async with self.operation("link check", while_running=True):
-            ok = True
-            for number, controller in self.controllers():
-                reply = await controller.check_link_status()
-                state = self.fecs[number]
-                state["reachable"] = reply["ok"]
-                if not reply["ok"]:
-                    ok = False
-                    state["links"] = None
+            return await self.link_status(quiet=False)
+
+    async def link_status(self, quiet: bool) -> dict:
+        """
+        Read the link status, and the firmware and IDs of what is new. The caller must be inside an
+        operation. quiet: log only what changed.
+        """
+        ok = True
+        for number, controller in self.controllers():
+            reply = await controller.check_link_status()
+            state = self.fecs[number]
+            before = (state["reachable"], state["links"])
+            state["reachable"] = reply["ok"]
+            if not reply["ok"]:
+                ok = False
+                state["links"] = None
+                if not quiet or before[0] is not False:
                     events.error(f"FEC {number}: link status failed ({reply['error']})")
-                    continue
-                state["links"] = reply["links"]
-                down = [h for h in state["hybrids"] if reply["links"][int(h)] < LINKED]
-                for h, old in state["hybrids"].items():
-                    if h in down:
-                        state["hybrids"][h] = "error"
-                    elif old in ("unknown", "error"):
-                        state["hybrids"][h] = "linked"
-                ok = ok and not down
+                continue
+            state["links"] = reply["links"]
+            down = [h for h in state["hybrids"] if reply["links"][int(h)] < LINKED]
+            for h, old in state["hybrids"].items():
+                if h in down:
+                    state["hybrids"][h] = "error"
+                    state["hybrid_info"].pop(h, None)       # it may come back as another hybrid
+                elif old in ("unknown", "error"):
+                    state["hybrids"][h] = "linked"
+            ok = ok and not down
+            if not quiet or before != (True, reply["links"]):
                 text = ", ".join(f"H{h}={reply['links'][int(h)]}" for h in state["hybrids"])
                 (events.warning if down else events.info)(f"FEC {number} link status: {text}")
-            return {"ok": ok}
+            await self._read_info(number, controller, [h for h in state["hybrids"] if h not in down])
+        return {"ok": ok}
+
+    async def _read_info(self, number: str, controller: FECController, linked: list[str]):
+        """Firmware versions and hybrid IDs, read once, as vmmsc does in its link check."""
+        state = self.fecs[number]
+        if state["system"] is None and (system := await controller.read_system()):
+            state["system"] = system
+            events.info(f"FEC {number}: firmware {system['firmware']}, MAC {system['mac']}")
+        loop = asyncio.get_running_loop()
+        for h in linked:
+            if h in state["hybrid_info"]:
+                continue
+            info = await loop.run_in_executor(None, read_hybrid_info, controller.ip, int(h))
+            if info:
+                state["hybrid_info"][h] = info
+                events.info(f"FEC {number} hybrid {h}: firmware {info['firmware']}, "
+                            f"position {info['geo']}, ID {info['id']}")
+
+    def hardware(self) -> dict:
+        """What is known about the hardware, for run.json."""
+        return {number: {k: copy.deepcopy(fec[k]) for k in ("system", "links", "hybrid_info")}
+                for number, fec in self.fecs.items()}
 
     async def configure(self, wait: bool = False) -> dict:
         async with self.operation("configuration", wait=wait):
@@ -246,27 +285,36 @@ class Daq:
             return {"ok": True}
 
     async def read_monitor_adc(self) -> dict:
-        """Read the MO output of every VMM, whatever signal its sm5_sm0 selects."""
         async with self.operation("ADC read", while_running=True):
-            loop = asyncio.get_running_loop()
-            readings = {}
-            for fec in self.config["fecs"]:
-                for hybrid in fec.get("hybrids", []):
-                    for vmm in (0, 1):
-                        if f"vmm{vmm}" not in hybrid:
-                            continue
-                        select = int(hybrid[f"vmm{vmm}"].get("sm5_sm0", 67))
-                        mv = await loop.run_in_executor(
-                            None, read_adc_mv, fec["ip_fec"], hybrid["hybrid"], vmm)
-                        readings[f"fec{fec['fec']}_hyb{hybrid['hybrid']}_vmm{vmm}"] = {
-                            "signal": MONITOR_NAMES.get(select, f"Channel {select}"),
-                            "raw_mv": mv,
-                            "temp_c": (round(mv_to_temperature(mv), 1)
-                                       if mv is not None and select == 67 else None),
-                        }
-            self.readings = {"time": time.time(), "values": readings}
-            return {"ok": all(r["raw_mv"] is not None for r in readings.values()),
-                    "readings": readings}
+            return await self.read_adc()
+
+    async def read_adc(self, skip: set[str] = frozenset()) -> dict:
+        """
+        Read the MO output of every VMM, whatever signal its sm5_sm0 selects. The caller must be
+        inside an operation. skip: FEC numbers not to ask, e.g. because they do not answer.
+        Keys are "fec.hybrid.vmm".
+        """
+        loop = asyncio.get_running_loop()
+        readings = {}
+        for fec in self.config["fecs"]:
+            if str(fec["fec"]) in skip:
+                continue
+            for hybrid in fec.get("hybrids", []):
+                for vmm in (0, 1):
+                    if f"vmm{vmm}" not in hybrid:
+                        continue
+                    select = int(hybrid[f"vmm{vmm}"].get("sm5_sm0", TEMPERATURE))
+                    mv = await loop.run_in_executor(
+                        None, read_adc_mv, fec["ip_fec"], hybrid["hybrid"], vmm)
+                    readings[f"{fec['fec']}.{hybrid['hybrid']}.{vmm}"] = {
+                        "signal": MONITOR_NAMES.get(select, f"Channel {select}"),
+                        "raw_mv": mv,
+                        "temp_c": (round(mv_to_temperature(mv), 1)
+                                   if mv is not None and select == TEMPERATURE else None),
+                    }
+        self.readings = {"time": time.time(), "values": readings}
+        return {"ok": all(r["raw_mv"] is not None for r in readings.values()),
+                "readings": readings}
 
 
 daq = Daq()

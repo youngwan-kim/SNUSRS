@@ -195,6 +195,30 @@ def build_link_status(counter: int, ch_map: int) -> bytes:
     )
 
 
+SYSTEM_REGISTERS = (0, 1, 2, 3, 10)  # firmware, MAC vendor, MAC device, FEC IP, DAQ IP
+
+
+def build_read_system(counter: int, ch_map: int) -> bytes:
+    """Read the FEC system registers → FEC port (FECConfigModule::ReadSystemRegisters)."""
+    return (
+        _vmmapp_read_header(counter, ch_map)
+        + _pack_u32(0)
+        + b"".join(_pack_u32(r) for r in SYSTEM_REGISTERS)
+    )
+
+
+def _ip(value: int) -> str:
+    return ".".join(str(value >> s & 0xFF) for s in (24, 16, 8, 0))
+
+
+def parse_system(reply: bytes) -> dict:
+    """The reply holds (address, value) pairs after 16 bytes, in the order of the request."""
+    values = [struct.unpack_from(">I", reply, 20 + 8 * i)[0] for i in range(len(SYSTEM_REGISTERS))]
+    return {"firmware": f"{values[0]:08x}",
+            "mac": f"{values[1] & 0xFFFFFF:06x}{values[2] & 0xFFFFFF:06x}",
+            "ip": _ip(values[3]), "daq_ip": _ip(values[4])}
+
+
 def compute_ch_map(hybrids: list) -> int:
     """Compute 16-bit channel map from a list of active hybrid dicts."""
     ch_map = 0

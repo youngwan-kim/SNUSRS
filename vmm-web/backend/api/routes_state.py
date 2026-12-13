@@ -6,6 +6,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from calibration.controller import calibration
 from core.auth import access
 from core.events import events
+from core.housekeeping import housekeeping
 from core.state import daq
 from run.controller import run
 
@@ -14,6 +15,7 @@ router = APIRouter(prefix="/api", tags=["state"])
 
 def public_state() -> dict:
     return {**daq.public(), "run": run.public(), "calib": calibration.public(),
+            "housekeeping": housekeeping.public(),
             "control": access.public()}
 
 

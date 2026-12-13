@@ -34,7 +34,7 @@ _HYBRID_I2C_MAP = [3, 2, 1, 0, 7, 6, 5, 4]
 
 
 def _build_i2c_packet(counter: int, hybrid_index: int, i2c_addr: int,
-                      read: bool, sc_data: int) -> bytes:
+                      read: bool, sc_data: int, sc_address: int = 0) -> bytes:
     hybrid_map = 1 << _HYBRID_I2C_MAP[hybrid_index]
     rw = 1 if read else 0
     return (
@@ -46,7 +46,7 @@ def _build_i2c_packet(counter: int, hybrid_index: int, i2c_addr: int,
         + struct.pack(">B", 0xAA)                   # [9]    cmdType
         + struct.pack(">H", 0xFFFF)                 # [10-11] cmdLength
         + struct.pack(">I", 0)                      # [12-15] leading zero
-        + struct.pack(">I", 0)                      # [16-19] sc_address
+        + struct.pack(">I", sc_address)             # [16-19] sc_address
         + struct.pack(">I", sc_data)                # [20-23] sc_data
     )
 
@@ -106,3 +106,38 @@ def mv_to_temperature(raw_mv: int) -> float:
     Valid when VMM sm5_sm0 = 67 (temperature monitoring mode).
     """
     return (725 - raw_mv) / 1.85
+
+
+# ── Hybrid information (FECConfigModule::ReadI2C) ───────────────────────────────
+
+I2C_FIRMWARE, I2C_GEO, I2C_ID = 65, 66, 88
+
+
+def _hybrid_i2c(fec_ip: str, hybrid: int, address: int, read: bool, value: int,
+                n_bytes: int) -> bytes | None:
+    """CommunicateWithHybridI2C: sc_address holds the byte count, sc_data the register."""
+    pkt = _build_i2c_packet(1, hybrid, address, read, value, n_bytes)
+    reply = exchange(pkt, fec_ip, PORT_I2C)
+    return reply if reply is not None and len(reply) >= 24 else None
+
+
+def read_hybrid_info(fec_ip: str, hybrid: int) -> dict | None:
+    """Firmware version, geographical position and the 128-bit ID of a hybrid, or None."""
+    with command_lock:
+        if _hybrid_i2c(fec_ip, hybrid, I2C_FIRMWARE, False, 6, 1) is None:
+            return None
+        firmware = _hybrid_i2c(fec_ip, hybrid, I2C_FIRMWARE, True, 0, 4)
+        if _hybrid_i2c(fec_ip, hybrid, I2C_GEO, False, 2, 1) is None:
+            return None
+        geo = _hybrid_i2c(fec_ip, hybrid, I2C_GEO, True, 0, 1)
+        parts = []
+        for n in range(1, 5):       # four times 4 bytes, register 0x80 of the ID chip
+            if _hybrid_i2c(fec_ip, hybrid, I2C_ID, False, 0x80, 0) is None:
+                return None
+            part = _hybrid_i2c(fec_ip, hybrid, I2C_ID, True, 0, 4 * n)
+            if part is None:
+                return None
+            parts.append(part[20:24].hex())
+        if firmware is None or geo is None:
+            return None
+        return {"firmware": firmware[20:24].hex(), "geo": geo[23], "id": "".join(parts)}
