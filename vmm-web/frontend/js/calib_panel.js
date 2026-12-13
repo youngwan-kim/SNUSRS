@@ -132,6 +132,11 @@ const _calibVisible = () => document.getElementById('page-calib').classList.cont
 
 function renderCalibState(state, enable) {
   const c = state.calib, run = state.run;
+  if (!c) {      // the page files are read from disk, so they can be newer than the running server
+    _calibEl('status').textContent = 'The server is older than this page. Restart it to use the calibrations.';
+    _calibEl('status').className = 'note error';
+    return;
+  }
   enable('calib-start-btn', hasControl() && state.revision > 0 && !state.busy && !c.active
     && !state.acq_running && !run.active && !run.message);
   enable('calib-stop-btn', hasControl() && c.active && !c.stopping);
