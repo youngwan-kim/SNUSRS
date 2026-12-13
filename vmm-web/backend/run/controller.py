@@ -25,7 +25,6 @@ log = logging.getLogger(__name__)
 
 TICK_S = 0.25
 PAUSE_S = 2.0                   # between subruns
-NO_DATA_S = 10.0                # warn when nothing arrives for this long after ACQ on
 ACQ_OFF_ATTEMPTS = 3
 MIN_FREE_BYTES = 1_000_000_000
 MAX_SUBRUNS = 1000              # as in BabyMIND
@@ -46,6 +45,7 @@ class RunController:
         self._dir: Path | None = None
         self._task: asyncio.Task | None = None
         self._stop = asyncio.Event()
+        self._stop_reason: str | None = None    # shown as an error when the run has ended
         self._subrun_start: float | None = None     # monotonic time of ACQ on
         self._recorder = None
         self._write_rate = 0.0
@@ -56,6 +56,11 @@ class RunController:
     @property
     def active(self) -> bool:
         return self._task is not None and not self._task.done()
+
+    @property
+    def folder(self) -> Path | None:
+        """Folder of the run in progress."""
+        return self._dir if self.active else None
 
     def require_idle(self, allow_locked: bool = False):
         """For commands that must not interfere with a run."""
@@ -142,7 +147,7 @@ class RunController:
                              "n_subruns": n_subruns, "comment": comment}
             self._info = {"run": number, **self.settings, "status": "running", "message": None,
                           "config_name": daq.config_name, "start": time.time(), "end": None,
-                          "subruns": []}
+                          "hardware": daq.hardware(), "subruns": []}
             self._save()
             events.copy_to(self._dir / "run.log")
         except FileExistsError as exc:
@@ -151,14 +156,18 @@ class RunController:
             raise DaqError(f"Cannot prepare the run folder: {exc}") from None
         self._next_number = store.next_run_number()
         self._stop.clear()
+        self._stop_reason = None
         self._task = asyncio.create_task(self._run())
         return {"run": number}
 
-    def stop(self):
+    def stop(self, reason: str | None = None):
+        """reason: why the run is stopped other than by the operator; locks the controls."""
         if not self.active:
             raise DaqError("No run is in progress")
+        if reason and not self._stop_reason:
+            self._stop_reason = reason
         if not self._stop.is_set():
-            events.info("Stop Run requested")
+            events.info(reason or "Stop Run requested")
             self._stop.set()
 
     def acknowledge(self):
@@ -195,7 +204,7 @@ class RunController:
                     break
                 await self._take_subrun(subrun, recorders)
             if self._stop.is_set():
-                status = "stopped"
+                status, message = "stopped", self._stop_reason
         except (RunError, RecorderError, DaqError, OSError) as exc:
             status, message = "error", str(exc)
         except Exception as exc:
@@ -235,7 +244,7 @@ class RunController:
             self._subrun_start = time.monotonic()
             self.state = "taking data"
             events.info(f"Subrun {number} is taking data ({recorder_name})")
-            await self._take_data(before)
+            await self._take_data()
         finally:
             self.state, self._subrun_start = "stopping", None
             try:
@@ -261,10 +270,9 @@ class RunController:
         if not acq_off:
             raise RunError("Acquisition could not be stopped")
 
-    async def _take_data(self, before: dict):
+    async def _take_data(self):
         length = self._info["subrun_length_s"]
         end = self._subrun_start + length if length else float("inf")
-        warned = False
         last_time, last_size = time.monotonic(), 0
         while (now := time.monotonic()) < end and not self._stop.is_set():
             if self._recorder.error:
@@ -274,10 +282,6 @@ class RunController:
                 self._write_rate = (size - last_size) / (now - last_time)
                 last_time, last_size = now, size
                 self._check_disk()
-            if not warned and now - self._subrun_start > NO_DATA_S:
-                warned = True
-                if get_monitor().hist.summary()["total_frames"] == before["total_frames"]:
-                    events.warning(f"No data for {NO_DATA_S:.0f} s. Check trigger, mask and links.")
             await self._sleep(min(TICK_S, end - now))
 
     async def _acq_off(self) -> bool:

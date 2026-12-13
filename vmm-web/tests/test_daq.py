@@ -74,8 +74,8 @@ def test_temperature_is_only_reported_for_the_sensor(client, sim, config):
     config["fecs"][0]["hybrids"][0]["vmm1"]["sm5_sm0"] = 5
     activate(client, config)
     readings = client.post("/api/fec/i2c_status").json()["readings"]
-    assert readings["fec2_hyb0_vmm0"]["temp_c"] is not None
-    assert readings["fec2_hyb0_vmm1"] == {"signal": "Channel 5", "raw_mv": ADC_MV, "temp_c": None}
+    assert readings["2.0.0"]["temp_c"] is not None
+    assert readings["2.0.1"] == {"signal": "Channel 5", "raw_mv": ADC_MV, "temp_c": None}
 
 
 def test_config_files(client, config):

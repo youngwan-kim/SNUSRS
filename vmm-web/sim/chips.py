@@ -30,6 +30,7 @@ def _reverse(value: int, width: int) -> int:
 
 class Chip:
     def __init__(self, seed: int):
+        self.temperature_mv = TEMPERATURE_MV
         rng = np.random.default_rng(seed)
         self.pedestal = 170 + rng.normal(0, 4, N_CH)        # mV
         self.trim_step = 1 + rng.normal(0, 0.05, N_CH)      # mV per step of sd
@@ -82,7 +83,7 @@ class Chip:
         if _bits(self._word(69), 13, 1):        # scmx: one of the channels
             smx = _bits(self._word(3 + select), 13, 1)
             return self.channel_threshold[select] if smx else self.pedestal[select]
-        return {1: self.pulser_mv, 2: self.threshold_mv, 3: 1200}.get(select, TEMPERATURE_MV)
+        return {1: self.pulser_mv, 2: self.threshold_mv, 3: 1200}.get(select, self.temperature_mv)
 
     def hits(self, pulses: int, seconds: float, rng) -> tuple[np.ndarray, np.ndarray]:
         """Number of test pulse hits and of noise hits per channel."""

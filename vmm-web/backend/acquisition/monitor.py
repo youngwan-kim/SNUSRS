@@ -72,6 +72,7 @@ class Histograms:
     def reset(self):
         with self._lock:
             self._fecs: dict[int, FecHistograms] = {}
+            self._senders: dict[str, dict] = {}     # IP → {"frames", "ids": FEC IDs in its data}
             self._recent: deque[list] = deque()     # [second, hits]
             self.total_hits = 0
             self.start_time = time.time()
@@ -91,9 +92,13 @@ class Histograms:
         with self._lock:
             self.stop_time = time.time()
 
-    def add(self, frame):
+    def add(self, frame, sender: str | None = None):
         now = int(time.time())
         with self._lock:
+            if sender is not None:
+                source = self._senders.setdefault(sender, {"frames": 0, "ids": set()})
+                source["frames"] += 1
+                source["ids"].add(frame.fec_id)
             fec = self._fecs.setdefault(frame.fec_id, FecHistograms())
             fec.count_frame(frame.counter)
             if frame.n_hits:
@@ -123,6 +128,14 @@ class Histograms:
                 "hit_rate_hz": round(self._rate(), 1),
                 "elapsed_s": round((self.stop_time or time.time()) - self.start_time, 1),
             }
+
+    def per_sender(self) -> dict[str, dict]:
+        """Frames, lost frames and hits per sender IP, i.e. per FEC."""
+        with self._lock:
+            return {ip: {"frames": s["frames"],
+                         "lost_frames": sum(self._fecs[i].lost_frames for i in s["ids"]),
+                         "hits": int(sum(self._fecs[i].adc.sum() for i in s["ids"]))}
+                    for ip, s in self._senders.items()}
 
     def snapshot(self) -> dict:
         result = self.summary()
@@ -246,12 +259,15 @@ class AcqMonitor:
                                  "channel": int(frame.channel[-1]), "adc": int(frame.adc[-1]),
                                  "bcid": int(frame.bcid[-1]), "tdc": int(frame.tdc[-1]),
                                  "ot": int(frame.over_threshold[-1])}
-        self.hist.add(frame)
+        self.hist.add(frame, address[0])
         if self.frame_sink:
             self.frame_sink(frame, address[0])
 
     def snapshot(self) -> dict:
         return {"running": self.running, **self.hist.snapshot()}
+
+    def per_sender(self) -> dict[str, dict]:
+        return self.hist.per_sender()
 
     def debug_snapshot(self) -> dict:
         return {"running": self.running, **self._debug}

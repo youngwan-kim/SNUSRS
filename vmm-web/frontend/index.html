@@ -34,6 +34,10 @@
       <button data-click="fec-ping-btn">Ping FECs</button>
       <button data-click="fec-link-btn">Check links</button>
       <button data-click="fec-config-btn">Configure</button>
+      <button data-click="hk-read-btn">Read temperatures</button>
+      <hr>
+      <button data-click="alarm-ack-btn">Acknowledge alarms</button>
+      <button data-click="alarm-settings-btn">Alarm settings…</button>
       <hr>
       <button data-click="control-btn">Take or release control…</button>
     </div>
@@ -44,9 +48,7 @@
       <button data-page="run">Run</button>
       <button data-page="config">Configuration</button>
       <button data-page="chmap">Channel mask</button>
-      <button data-page="fec">FEC status</button>
       <button data-page="monitor">Live monitor</button>
-      <button data-page="i2c">Temperature</button>
       <button data-page="calib">Calibration</button>
       <button data-page="runs">Run history</button>
       <hr>
@@ -68,6 +70,11 @@
       <legend>DAQ status</legend>
       <span class="status-pill idle" id="header-status">IDLE</span>
       <div id="sb-hyb-area">no configuration</div>
+    </fieldset>
+
+    <fieldset id="alarm-box">
+      <legend>Alarms</legend>
+      <a href="#" id="alarm-summary">No alarms</a>
     </fieldset>
 
     <fieldset>
@@ -112,9 +119,7 @@
     <a data-page="run" href="#">Run</a>
     <a data-page="config" href="#">Configuration</a>
     <a data-page="chmap" href="#">Channel mask</a>
-    <a data-page="fec" href="#">FEC status</a>
     <a data-page="monitor" href="#">Live monitor</a>
-    <a data-page="i2c" href="#">Temperature</a>
     <a data-page="calib" href="#">Calibration</a>
     <a data-page="runs" href="#">Run history</a>
   </nav>
@@ -212,15 +217,6 @@
       </div>
     </div>
 
-    <!-- ── FEC Control page ────────────────────────────────────── -->
-    <div class="page" id="page-fec">
-      <div class="card">
-        <div class="card-title">FEC Status</div>
-        <div id="fec-rack" class="fec-rack">
-          <p style="color:var(--text-dim);font-size:.82rem">Load a config to see FEC status.</p>
-        </div>
-      </div>
-    </div>
 
     <!-- ── Channel Mask Map page ─────────────────────────────────── -->
     <div class="page" id="page-chmap">
@@ -284,10 +280,38 @@
         </div>
       </div>
 
+      <div class="hk-top">
+        <div class="card">
+          <div class="card-title">Front-end</div>
+          <div class="table-wrap"><table class="list" id="hk-table">
+            <thead><tr><th>FEC / hybrid</th><th>Link</th><th>Firmware</th><th>ID / MAC</th>
+              <th title="Temperature of VMM 0 and 1. Only shown for a VMM whose sm5_sm0 is 67.">VMM 0 °C</th>
+              <th>VMM 1 °C</th><th>Frames</th><th title="Missing from the frame counter sequence">Lost</th></tr></thead>
+            <tbody id="hk-body"></tbody>
+          </table></div>
+          <div class="toolbar hk-tools">
+            <button id="hk-read-btn" disabled title="Check the links and read the temperatures now">Read now</button>
+            <span class="note" id="hk-note"></span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">Alarms</div>
+          <ul id="alarm-list"></ul>
+          <div class="toolbar hk-tools">
+            <button id="alarm-ack-btn" disabled>Acknowledge</button>
+            <button id="alarm-settings-btn">Settings…</button>
+          </div>
+        </div>
+      </div>
+
       <div class="monitor-grid">
         <div class="plot-box">
           <div class="plot-title">Hit rate / time</div>
           <div id="plot-hitrate" style="height:240px"></div>
+        </div>
+        <div class="plot-box">
+          <div class="plot-title">VMM temperature / time</div>
+          <div id="plot-temp" style="height:240px"></div>
         </div>
         <div class="plot-box">
           <div class="plot-title">Charge spectrum (all VMMs)</div>
@@ -319,37 +343,6 @@
       <div id="plot-ch-adc-per-vmm" class="monitor-grid" style="margin-top:.75rem"></div>
     </div>
 
-    <!-- ── I2C / Temperature page ──────────────────────────────── -->
-    <div class="page" id="page-i2c">
-      <div class="toolbar">
-        <button id="i2c-read-btn" disabled>Read Now</button>
-        <label style="font-size:.82rem;color:var(--text-dim);display:flex;align-items:center;gap:.4rem">
-          <input type="checkbox" id="i2c-auto-chk"> Auto-poll every
-        </label>
-        <select id="i2c-interval-sel">
-          <option value="5">5 s</option>
-          <option value="10" selected>10 s</option>
-          <option value="30">30 s</option>
-        </select>
-        <span class="status-pill idle" id="i2c-status">idle</span>
-      </div>
-
-      <div class="card">
-        <div class="card-title">VMM ADC Readings</div>
-        <p style="color:var(--text-dim);font-size:.75rem;margin-bottom:.75rem">
-          Monitor output (MO) of each VMM, read by the ADC on the hybrid. The register sm5_sm0 selects
-          the signal; the temperature is only available when it is set to 67.
-        </p>
-        <div id="i2c-table"></div>
-      </div>
-
-      <div class="card" style="margin-top:1rem">
-        <div class="card-title">Temperature history</div>
-        <div id="plot-temp-wrap" style="height:260px">
-          <div id="plot-temp" style="width:100%;height:100%"></div>
-        </div>
-      </div>
-    </div>
 
   </main>
   </div>
@@ -373,13 +366,17 @@
   <h2>How to take data</h2>
   <ol>
     <li>Load a file on the <b>Configuration</b> tab.</li>
-    <li>Press <b>Check links</b>. Connected hybrids turn green.</li>
+    <li>Press <b>Check links</b>. Connected hybrids turn green, and their firmware and IDs appear on the
+        <b>Live monitor</b> tab.</li>
     <li>On the <b>Run</b> tab, fill in the settings and press <b>Start Run</b>. The chips are configured,
         then each subrun is recorded to its own file.</li>
     <li>Watch the <b>Live monitor</b> tab. The histograms add up over the whole run.</li>
     <li>The run ends by itself, or with <b>Stop Run</b>. The files are listed under <b>Run history</b>.</li>
   </ol>
   <p>After an error the buttons stay locked until somebody presses <b>Message Acknowledged</b>.</p>
+  <p>During runs the server checks the links, the VMM temperatures and the data. A problem raises an alarm,
+     which stays until somebody acknowledges it. No run can start while an error alarm is not acknowledged.
+     The limits are under DAQ → Alarm settings.</p>
   <p>Closing this window does not stop a run. Rest the mouse on a register name to see what it does.</p>
   <form method="dialog"><button autofocus>Close</button></form>
 </dialog>
@@ -401,6 +398,38 @@
   </form>
 </dialog>
 
+<dialog id="alarm-dialog">
+  <h2>Alarm settings</h2>
+  <form method="dialog" id="alarm-form">
+    <div class="form-grid">
+      <label for="al-mode">Read the hardware</label>
+      <select id="al-mode">
+        <option value="run">during runs</option>
+        <option value="always">always</option>
+        <option value="off">only with Read now</option>
+      </select>
+      <label for="al-interval">Every</label>
+      <span><input type="number" id="al-interval" min="5" max="3600" step="1" required> s</span>
+      <label for="al-warn">Temperature warning</label>
+      <span><input type="number" id="al-warn" min="0" max="150" step="0.5" required> °C</span>
+      <label for="al-error">Temperature error</label>
+      <span><input type="number" id="al-error" min="0" max="150" step="0.5" required> °C</span>
+      <label for="al-nodata">No data error after</label>
+      <span><input type="number" id="al-nodata" min="0" max="3600" step="1" required> s (0: off)</span>
+      <label for="al-lost">Lost frames warning above</label>
+      <span><input type="number" id="al-lost" min="0" step="1" required> per interval</span>
+      <span></span>
+      <label class="check"><input type="checkbox" id="al-stop"> An error alarm stops the run</label>
+    </div>
+    <p class="note">Reading the hardware checks the links and the VMM temperatures. "No data" means that a FEC
+      sends no frames at all while acquisition is on; set it to 0 for runs that may be quiet that long.</p>
+    <div class="dialog-buttons">
+      <button value="ok" class="primary" id="al-save">Save</button>
+      <button value="cancel" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
 <button id="server-stop-btn" hidden></button>
 <div id="toast"></div>
 
@@ -412,7 +441,7 @@
 <script src="/static/js/chmap_panel.js"></script>
 <script src="/static/js/fec_panel.js"></script>
 <script src="/static/js/monitor.js"></script>
-<script src="/static/js/i2c_panel.js"></script>
+<script src="/static/js/hk_panel.js"></script>
 <script src="/static/js/calib_panel.js"></script>
 <script src="/static/js/run_panel.js"></script>
 </body>

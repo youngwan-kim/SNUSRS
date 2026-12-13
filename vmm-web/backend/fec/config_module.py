@@ -131,3 +131,12 @@ class FECController:
         pkt = proto.build_reset_fec(_next_counter(), self._ch_map())
         reply = await self._sock.send_recv(pkt, self.ip, proto.PORT_FEC)
         return reply is not None
+
+    # ── Information ────────────────────────────────────────────────────────────
+    async def read_system(self) -> dict | None:
+        """Firmware version, MAC and IP addresses of the FEC, or None."""
+        pkt = proto.build_read_system(_next_counter(), self._ch_map())
+        reply = await self._sock.send_recv(pkt, self.ip, proto.PORT_FEC)
+        if reply is None or len(reply) < 16 + 8 * len(proto.SYSTEM_REGISTERS):
+            return None
+        return proto.parse_system(reply)
