@@ -90,6 +90,16 @@ While a run, a calibration or acquisition is on, the server keeps the PC from go
 
 The **Channel** panel on the Live monitor tab shows the charge (ADC), fine time (TDC) and coarse time (BCID) spectra of one channel, with its hits, means and its mask, trim and test pulse in the active configuration. Choose the VMM and channel there, step with ◀ ▶, or click a channel in *Channel occupancy*, in a *Channel × ADC* heatmap or in *Hits per channel*. The spectra add up like the other histograms and are cleared with them.
 
+## Noisy and dead channels
+
+*Noisy and dead channels* on the Live monitor tab compares every channel with the median of the unmasked channels of its VMM, using the hits since the last reset: above 5 × the median is noisy, below 0.1 × is low, none is dead (both limits can be changed). It needs hits spread over the chips, such as noise, a source or cosmics; with a narrow beam the channels outside it look dead. Noisy channels are ticked; **Mask ticked channels** masks them in the active configuration (stop the run first), then press Configure to send and Save to keep them. Click a row to see the channel in the Channel panel.
+
+The *Hit rate per VMM* plot shows each VMM's rate over the last 10 minutes, so a VMM or hybrid that stops sending stands out.
+
+## Health check
+
+*DAQ → Health check* (or *Health check* on the Calibration tab) sends test pulses to every channel for a second, with the threshold half-way up the pulse, so every working channel sees every pulse. It reports channels without hits (dead), with fewer than half the median (weak), and with a mean charge more than 10 % away from the last health check made with the same settings. The configuration is sent again afterwards and nothing in it is changed. The results are saved in `~/snusrs_data/calibration/<time>_health.json`; the first check is the reference for the next one, so make one when the setup is known to be good.
+
 ## Housekeeping and alarms
 
 The **Live monitor** tab shows each FEC and hybrid: link, firmware, ID, VMM temperatures, frames and lost frames. During runs the server checks the links and reads the temperatures every 30 s, and watches the data of each FEC every second. A problem raises an alarm:

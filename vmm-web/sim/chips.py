@@ -36,6 +36,7 @@ class Chip:
         self.trim_step = 1 + rng.normal(0, 0.05, N_CH)      # mV per step of sd
         self.threshold_spread = rng.normal(0, 4, N_CH)      # mV, at trim 0
         self.noise = np.full(N_CH, 2.0)                     # mV
+        self.dead = np.zeros(N_CH, bool)                    # channels that never fire
         self.pulse_gain = 1 + rng.normal(0, 0.01, N_CH)
         self.dac_offset = rng.normal(0, 3)
         self.words: dict[int, int] = {}
@@ -87,7 +88,7 @@ class Chip:
 
     def hits(self, pulses: int, seconds: float, rng) -> tuple[np.ndarray, np.ndarray]:
         """Number of test pulse hits and of noise hits per channel."""
-        threshold, active = self.channel_threshold, ~self.masked
+        threshold, active = self.channel_threshold, ~self.masked & ~self.dead
         efficiency = 0.5 * _erfc((threshold - self.pulse_height) / (math.sqrt(2) * self.noise))
         noise_rate = 1e5 * np.exp(-np.clip(threshold - self.pedestal, 0, None) ** 2
                                   / (2 * self.noise ** 2))
@@ -145,6 +146,9 @@ class Detector:
             bcid = self._rng.integers(0, 4096, n)
             bcid[:n_pulsed] = pulse_bcid % 4096
             adc = self._rng.integers(60, 200, n)
+            # test pulses: charge in proportion to the pulse height above the pedestal
+            height = (chip.pulse_height - chip.pedestal)[channel[:n_pulsed]]
+            adc[:n_pulsed] = np.clip(height + self._rng.normal(0, 8, n_pulsed), 0, 1023)
             tdc = self._rng.integers(40, 120, n)
             if registers.get(1):                # debug_data_format: BC counter instead of charge
                 counter = (bcid - counter_lag) % 4096

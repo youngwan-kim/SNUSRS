@@ -3,10 +3,11 @@ import asyncio
 
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 
+from acquisition.channel_check import CheckParams, check
 from acquisition.monitor import get_monitor
 from api.deps import CONTROL, MANUAL, no_run_but_locked
 from core.events import events
-from core.state import daq
+from core.state import DaqError, daq
 
 router = APIRouter(prefix="/api/acq", tags=["acq"])
 
@@ -38,6 +39,15 @@ def acq_status():
 def channel(fec: int = Query(ge=0, le=15), vmm: int = Query(ge=0, le=15), channel: int = Query(ge=0, le=63)):
     """Charge, TDC and BCID spectra of one channel. fec: the FEC ID in the data."""
     return get_monitor().channel(fec, vmm, channel)
+
+
+@router.get("/channel_check")
+def channel_check(params: CheckParams = Depends()):
+    """Noisy and dead channels per configured VMM, from the hits since the last reset."""
+    if daq.config is None:
+        raise DaqError("Load a configuration first")
+    hits, senders = get_monitor().hist.hits_per_channel()
+    return check(daq.config, hits, senders, params)
 
 
 @router.get("/debug")

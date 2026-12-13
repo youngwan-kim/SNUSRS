@@ -91,6 +91,7 @@ function renderState(state) {
   renderCalibState(state, enable);
   renderHousekeeping(state, enable);
   renderTools(state, enable);
+  renderChannelCheck(state, enable);
   renderHybridArea();
   renderControl(state);
 }

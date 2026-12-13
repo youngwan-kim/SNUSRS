@@ -253,3 +253,41 @@ def test_server_shutdown_ends_the_calibration(app, chips, ready, client):
     client.__exit__(None, None, None)
     assert not chips.acq_on and not job.active
     client.__enter__()
+
+
+def test_health_check(client, chips, ready):
+    before = last_words(chips)
+    first = run(client, "health", acq_ms=500)
+    assert first["compared_with"] is None
+    first_time = client.get("/api/calib/result").json()["time"]
+    for v in first["vmms"]:
+        assert v["masked"] == [7] and v["hits"][7] == 0
+        assert (v["dead"], v["weak"], v["changed"]) == ([], [], [])
+        assert v["median"] > 300 and v["settings"]["gain"] == 2
+        means = [m for ch, m in enumerate(v["adc_mean"]) if ch != 7]
+        assert 300 < min(means) and max(means) < 450     # pulse height above the pedestal, in the simulator
+    assert last_words(chips) == before                  # the configuration was restored
+
+    chip = chips.detector.chips[0]
+    chip.dead[12] = True
+    chip.pulse_gain[20] *= 1.4
+    chip.pulse_gain[21] *= 1.05                         # within the 10 %
+    second = run(client, "health", acq_ms=500)
+    assert second["compared_with"] == first_time
+    vmm0, vmm1 = second["vmms"]
+    assert (vmm0["dead"], vmm0["newly_dead"], vmm0["weak"]) == ([12], [12], [])
+    assert [c["channel"] for c in vmm0["changed"]] == [20]
+    assert vmm0["changed"][0]["after"] > 1.2 * vmm0["changed"][0]["before"]
+    assert vmm0["previous"]["hits"] == first["vmms"][0]["hits"]
+    assert (vmm1["dead"], vmm1["changed"]) == ([], [])
+    log = [e["message"] for e in client.get("/api/log").json()]
+    assert "Health check: FEC 2 VMM 0: 1 dead, 1 changed charge" in log
+    assert client.get("/api/state").json()["calib"]["can_apply"] is False
+
+
+def test_health_check_without_pulses(client, chips, ready):
+    for chip in chips.detector.chips.values():
+        chip.dead[:] = True
+    assert start(client, "health", acq_ms=200).status_code == 200
+    wait_until(lambda: not job.active, 60)
+    assert "No test pulse hits" in client.get("/api/state").json()["calib"]["message"]

@@ -4,15 +4,16 @@ As of 2026-12-13.
 
 ## Summary
 
-SNUSRS now has a BabyMIND-style DAQ program for VMM3a/SRS: run control with subruns, server-side recording, live monitoring, access control and the vmmsc calibrations. Phases 1–3 are done and tested against a simulated FEC (96 automated tests as of 2026-12-13). None of it has run on real hardware yet, so the next step is a check on the DAQ PC, then a choice among the extra features below.
+SNUSRS now has a BabyMIND-style DAQ program for VMM3a/SRS: run control with subruns, server-side recording, live monitoring, access control and the vmmsc calibrations. Phases 1–3 are done and tested against a simulated FEC (103 automated tests as of 2026-12-13). None of it has run on real hardware yet, so the next step is a check on the DAQ PC, then a choice among the extra features below.
 
-Housekeeping and alarms (features 1 and 2) followed on 2026-12-13, then the rate feed, keep awake, command log and automatic convertFile (3, 4, 8, 12), and per-channel views (9). All work is in local commits on the `daq-gui` branch of SNUSRS. Nothing has been pushed.
+Housekeeping and alarms (features 1 and 2) followed on 2026-12-13, then the rate feed, keep awake, command log and automatic convertFile (3, 4, 8, 12), per-channel views (9), and from a second list: noisy and dead channel finder (14), rate per VMM (16), health check (22). All work is in local commits on the `daq-gui` branch of SNUSRS. Nothing has been pushed.
 
 ## Work done
 
 | Commit | Phase | What it added |
 | --- | --- | --- |
-| (this commit) | 4 | Channel panel on the Live monitor: charge, TDC and BCID spectra of one channel, chosen by clicking a heatmap. Histograms are now kept per channel and counted in batches (22 M hits/s on the Mac, was 15) |
+| (this commit) | 4 | Noisy and dead channel finder with one-click masking, hit rate per VMM over time, health check with test pulses compared with the last one (DAQ → Health check) |
+| fc890ca | 4 | Channel panel on the Live monitor: charge, TDC and BCID spectra of one channel, chosen by clicking a heatmap. Histograms are now kept per channel and counted in batches (22 M hits/s on the Mac, was 15) |
 | c5dfc8c | 4 | Status feeds (`/api/feed`, `/api/feed.txt`, Prometheus `/api/metrics`), PC kept awake while taking data, raw command log (file per day, View → Command log), convertFile after each subrun and Convert run in the history |
 | fec52a8 | 4 | Housekeeping and alarms on the Live monitor tab: FEC and hybrid firmware, hybrid IDs, temperatures with history, frames and lost frames per FEC; latching alarms that block Start Run and can stop a run; `housekeeping.csv` and hardware info per run. The FEC status and Temperature tabs were removed |
 | 4c8c702 | 3 | Calibration page says so when the running server is older than the page |
@@ -90,6 +91,25 @@ The run control of BabyMIND is already covered. These are the remaining BabyMIND
 | 10 | Reference histograms | UNIGE FrontEnd | Save a good histogram set and overlay it on the live one | Medium | Medium |
 | 11 | Online clustering | Phase 4 plan | Clusters per event in the live monitor (the vmmsc menu entry does nothing today) | Large | Depends on use |
 | 12 | Automatic convertFile (done) | Phase 4 plan | Run `convertFile` on each subrun file after it closes | Small | Medium |
+
+Second list (2026-12-13), not from BabyMIND; 14, 16, 17, 18 and 22 were chosen:
+
+| # | Feature | What it would do | Effort | Value |
+| --- | --- | --- | --- | --- |
+| 13 | Histograms saved with each subrun | Save the monitor histograms in the subrun folder; open a past run in the Live monitor; makes 10 nearly free | Small–medium | High |
+| 14 | Noisy and dead channel finder (done) | Channels far from the median of their VMM, one-click mask | Small–medium | High |
+| 15 | Replay a recorded file | Open a pcapng of a past run in the Live monitor | Medium | Medium–high |
+| 16 | Rate per VMM over time (done) | Hit rate per VMM, so a VMM or hybrid that drops out shows | Small | Medium |
+| 17 | Strip hit map | Hits per detector strip and plane, from the `convertFile` detector mapping | Medium | Medium |
+| 18 | Alarm notifications | Alarms and run errors by email, Slack/Mattermost or Telegram | Small | High for long runs |
+| 19 | Shift logbook | Notes on a timeline tagged with the run, editable comments, shift summary | Small | Medium |
+| 20 | Run queue | Several runs with different configurations one after another | Medium | Medium |
+| 21 | Configuration history and diff | Every activated configuration kept; register differences between two | Small–medium | Medium–high |
+| 22 | Health check (done) | Test pulses on every channel, compared with the last check | Medium | Medium |
+| 23 | Copy to storage | rsync each subrun to a storage server and verify | Small–medium | High if the disk is small |
+| 24 | Time-left estimate | "Disk full in X h" from the write rate | Small | Medium |
+| 25 | HV, gas and environment readout | Read HV supply, gas flow, sensors; record and alarm | Medium–large | High if readable |
+| 26 | Phone view | Compact read-only page | Small | Low–medium |
 
 ## Recommended order
 
