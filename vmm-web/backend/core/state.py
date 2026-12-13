@@ -159,27 +159,31 @@ class Daq:
 
     async def configure(self, wait: bool = False) -> dict:
         async with self.operation("configuration", wait=wait):
-            revision, all_ok = self.revision, True
-            for number, controller in self.controllers():
-                try:
-                    results = await controller.configure_all(settings.clock_source)
-                except ValueError as exc:       # a register value that does not fit
-                    self._set_hybrids(number, "error")
-                    self.configured_revision = None
-                    raise DaqError(f"FEC {number}: {exc}") from None
-                self.fecs[number]["reachable"] = results["config_fec"]
-                failed = [step for step, ok in results.items() if not ok]
-                for h in self.fecs[number]["hybrids"]:
-                    steps = (f"config_hybrid_{h}", f"config_vmm_{h}_0", f"config_vmm_{h}_1")
-                    good = results["config_fec"] and all(results.get(s, False) for s in steps)
-                    self.fecs[number]["hybrids"][h] = "cfg" if good else "error"
-                if failed:
-                    all_ok = False
-                    events.error(f"FEC {number}: no reply to {', '.join(failed)}")
-                else:
-                    events.info(f"FEC {number} configured")
-            self.configured_revision = revision if all_ok else None
-            return {"ok": all_ok}
+            return await self.send_config()
+
+    async def send_config(self) -> dict:
+        """Send the active configuration. The caller must be inside an operation."""
+        revision, all_ok = self.revision, True
+        for number, controller in self.controllers():
+            try:
+                results = await controller.configure_all(settings.clock_source)
+            except ValueError as exc:       # a register value that does not fit
+                self._set_hybrids(number, "error")
+                self.configured_revision = None
+                raise DaqError(f"FEC {number}: {exc}") from None
+            self.fecs[number]["reachable"] = results["config_fec"]
+            failed = [step for step, ok in results.items() if not ok]
+            for h in self.fecs[number]["hybrids"]:
+                steps = (f"config_hybrid_{h}", f"config_vmm_{h}_0", f"config_vmm_{h}_1")
+                good = results["config_fec"] and all(results.get(s, False) for s in steps)
+                self.fecs[number]["hybrids"][h] = "cfg" if good else "error"
+            if failed:
+                all_ok = False
+                events.error(f"FEC {number}: no reply to {', '.join(failed)}")
+            else:
+                events.info(f"FEC {number} configured")
+        self.configured_revision = revision if all_ok else None
+        return {"ok": all_ok}
 
     async def reset(self) -> dict:
         async with self.operation("reset"):

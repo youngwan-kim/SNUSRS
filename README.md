@@ -70,15 +70,34 @@ Everybody who reaches port 8080 can watch. Commands need control, which one wind
 | `SNUSRS_REPLY_TIMEOUT` | `3.0` | Seconds to wait for a FEC reply |
 | `SNUSRS_CLOCK_SOURCE` | `2` | `2`: ESS firmware (44.4 MHz), `3`: RD51 firmware (40 MHz) |
 
-Pedestal, threshold, S-curve and latency calibrations are disabled until they are ported again; use vmmsc.
+## Calibration
+
+On the **Calibration** tab, choose a type and press **Start**. The chips get their configuration back afterwards, also after Stop or an error. New settings only go into the configuration with **Apply to configuration**; then **Configure** sends them and **Save** keeps them.
+
+| Type | Result | Apply changes |
+|---|---|---|
+| Pedestal, Threshold: measure | mV per channel | nothing |
+| Threshold: calibrate in mV | Same height above pedestal for every channel | `sdt`, `sd` |
+| Threshold: trim noisy channels | Noisy channels get a higher threshold, or a mask | `sd`, `sm` |
+| S-curve | 50 % point and noise per channel | nothing |
+| Reset latency, Test pulse latency | Best latency per FEC | `latency_reset`, `tp_latency` |
+| Pulser DAC, Threshold DAC | mV per DAC step | nothing |
+
+Results are saved in `~/snusrs_data/calibration`. They differ from vmmsc in these points:
+
+- Channels masked by the user stay masked. vmmsc removes all masks when a threshold calibration is applied.
+- The S-curve fit takes the plateau from the data. vmmsc needs a pulse rate of 10 kHz.
+- A latency is only offered if the BCIDs agree within 1. vmmsc takes the best of the scan, however bad.
+
+Not available here, use vmmsc: *Calibrate with data* for thresholds, S-curves from noise, ADC and TDC trims, and the offline ADC, time and timewalk calibrations.
 
 ## Without hardware
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/pytest
-.venv/bin/python sim/fec_simulator.py <capture.pcapng>      # terminal 1
+.venv/bin/python sim/fec_simulator.py                       # terminal 1
 SNUSRS_REPLY_PORT=16007 ./start.sh                          # terminal 2
 ```
 
-In the configuration, set both IP addresses to `127.0.0.1`.
+In the configuration, set both IP addresses to `127.0.0.1`. The simulator imitates chips with pedestals, noise and test pulses, so the calibrations work too. Give it a capture file to replay recorded data instead.

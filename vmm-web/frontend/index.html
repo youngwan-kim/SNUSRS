@@ -239,7 +239,30 @@
 
     <!-- ── Calibration page ─────────────────────────────────────── -->
     <div class="page" id="page-calib">
-      <div id="calib-body"></div>
+      <div class="calib-top">
+        <div class="card">
+          <div class="card-title">Calibration</div>
+          <div class="form-grid"><label for="calib-kind">Type</label><select id="calib-kind"></select></div>
+          <p class="note" id="calib-text"></p>
+        </div>
+        <div class="card">
+          <div class="card-title">Settings</div>
+          <div class="form-grid" id="calib-params"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Control</div>
+          <div class="run-buttons">
+            <button id="calib-start-btn" class="large" disabled><span class="ic-start">▶</span> Start</button>
+            <button id="calib-stop-btn" class="large" disabled><span class="ic-stop">■</span> Stop</button>
+            <button id="calib-apply-btn" class="wide" disabled
+                    title="Write the result to the active configuration">Apply to configuration</button>
+          </div>
+          <progress id="calib-progress" value="0"></progress>
+          <p class="note" id="calib-status"></p>
+        </div>
+      </div>
+      <p id="calib-result-title"></p>
+      <div class="calib-results" id="calib-results"></div>
     </div>
 
     <!-- ── Live Monitor page ───────────────────────────────────── -->

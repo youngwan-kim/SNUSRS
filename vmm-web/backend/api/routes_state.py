@@ -3,6 +3,7 @@ import asyncio
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from calibration.controller import calibration
 from core.auth import access
 from core.events import events
 from core.state import daq
@@ -12,7 +13,8 @@ router = APIRouter(prefix="/api", tags=["state"])
 
 
 def public_state() -> dict:
-    return {**daq.public(), "run": run.public(), "control": access.public()}
+    return {**daq.public(), "run": run.public(), "calib": calibration.public(),
+            "control": access.public()}
 
 
 @router.get("/state")
