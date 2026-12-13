@@ -9,6 +9,7 @@ from core.command_log import command_log
 from core.events import events
 from core.housekeeping import housekeeping
 from core.keep_awake import keep_awake
+from core.notify import notifier
 from core.settings import settings
 from core.state import daq
 from run.controller import run
@@ -21,6 +22,7 @@ def public_state() -> dict:
     return {**daq.public(), "run": run.public(), "calib": calibration.public(),
             "housekeeping": housekeeping.public(), "processing": processor.public(),
             "keep_awake": keep_awake.public(), "data_dir": str(settings.data_dir),
+            "notify": notifier.public(),
             "control": access.public()}
 
 

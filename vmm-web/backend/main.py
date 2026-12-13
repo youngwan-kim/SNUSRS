@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import sys
 from contextlib import asynccontextmanager
@@ -21,6 +22,7 @@ from api.routes_control import router as control_router
 from api.routes_fec import router as fec_router
 from api.routes_feed import router as feed_router
 from api.routes_housekeeping import router as housekeeping_router
+from api.routes_notify import router as notify_router
 from api.routes_processing import router as processing_router
 from api.routes_run import router as run_router
 from api.routes_state import router as state_router
@@ -29,6 +31,7 @@ from core.auth import AccessDenied
 from core.command_log import command_log
 from core.housekeeping import housekeeping
 from core.keep_awake import keep_awake
+from core.notify import notifier
 from core.state import DaqError, daq
 from run.controller import run
 from run.processing import processor
@@ -36,6 +39,7 @@ from run.processing import processor
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    notifier.start()        # first, so that it sees the messages of recover()
     run.recover()
     strips.load()
     housekeeping.start()
@@ -48,11 +52,12 @@ async def lifespan(app: FastAPI):
     await keep_awake.stop()
     await processor.stop()
     command_log.close()
+    await asyncio.to_thread(notifier.stop)     # sends what is still waiting
 
 
 app = FastAPI(title="SNUSRS DAQ Control", lifespan=lifespan)
 for router in (state_router, config_router, fec_router, acq_router, run_router, control_router,
-               calib_router, housekeeping_router, processing_router, feed_router):
+               calib_router, housekeeping_router, processing_router, feed_router, notify_router):
     app.include_router(router)
 
 

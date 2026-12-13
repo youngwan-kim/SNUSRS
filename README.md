@@ -127,6 +127,10 @@ Alarms stay, also when their cause is gone, until somebody presses **Acknowledge
 
 A temperature is only read for a VMM whose `sm5_sm0` is 67; for other values the table shows what the monitoring output carries. Not yet checked on hardware: whether a FEC sends frames while no hits arrive. If it does not, a quiet run (e.g. cosmics with few hits) needs *No data* set longer or to 0.
 
+## Notifications
+
+*DAQ → Notifications…* sends errors (run errors, error alarms, anything logged as an error), and if wanted warnings and the end of each run, to a chat webhook (Slack, Mattermost, Rocket.Chat or Discord), a Telegram bot, or by email over SMTP. Messages within a few seconds are sent together, at most one every 30 s. **Save and send a test** checks the settings; the Alarms box shows where notifications go and turns red when sending failed. The settings, with addresses, tokens and passwords, are in `~/.config/snusrs/notify.json` (readable only by the user), next to the control password. Only the window that has control can open them, and it sees set secrets only as `********`.
+
 ## Who can control
 
 Everybody who reaches port 8080 can watch. Commands need control, which one window has at a time. The DAQ PC needs no password and can always take over. Other computers need the password; without one set they can only watch. The connection is not encrypted, so use it inside the lab network or through `ssh -L 8080:localhost:8080 <DAQ PC>`. Such a tunnel counts as the DAQ PC.

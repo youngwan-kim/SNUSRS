@@ -39,6 +39,7 @@
       <hr>
       <button data-click="alarm-ack-btn">Acknowledge alarms</button>
       <button data-click="alarm-settings-btn">Alarm settings…</button>
+      <button data-click="notify-btn">Notifications…</button>
       <button data-click="proc-settings-btn">Processing (convertFile)…</button>
       <hr>
       <button data-click="control-btn">Take or release control…</button>
@@ -80,6 +81,7 @@
     <fieldset id="alarm-box">
       <legend>Alarms</legend>
       <a href="#" id="alarm-summary">No alarms</a>
+      <div class="note" id="notify-summary"></div>
     </fieldset>
 
     <fieldset>
@@ -543,6 +545,47 @@
   </form>
 </dialog>
 
+<dialog id="notify-dialog">
+  <h2>Notifications</h2>
+  <form method="dialog" id="notify-form">
+    <div class="form-grid">
+      <label for="nt-name">Name</label><input type="text" id="nt-name" maxlength="60" title="First line of every message, e.g. the setup">
+      <label>Send</label>
+      <span class="nt-checks">
+        <label class="check"><input type="checkbox" id="nt-errors"> errors and error alarms</label>
+        <label class="check"><input type="checkbox" id="nt-warnings"> warnings</label>
+        <label class="check"><input type="checkbox" id="nt-run-end"> end of each run</label>
+      </span>
+    </div>
+    <fieldset><legend>Chat webhook (Slack, Mattermost, Rocket.Chat, Discord)</legend>
+      <div class="form-grid"><label for="nt-webhook">Address</label><input type="text" id="nt-webhook" spellcheck="false" placeholder="https://…"></div>
+    </fieldset>
+    <fieldset><legend>Telegram</legend>
+      <div class="form-grid">
+        <label for="nt-tg-token">Bot token</label><input type="text" id="nt-tg-token" spellcheck="false">
+        <label for="nt-tg-chat">Chat ID</label><input type="text" id="nt-tg-chat" spellcheck="false">
+      </div>
+    </fieldset>
+    <fieldset><legend>Email</legend>
+      <div class="form-grid">
+        <label for="nt-to">To</label><input type="text" id="nt-to" placeholder="a@lab.org, b@lab.org">
+        <label for="nt-from">From</label><input type="text" id="nt-from">
+        <label for="nt-host">SMTP server</label><span><input type="text" id="nt-host"> port <input type="number" id="nt-port" min="1" max="65535"></span>
+        <label for="nt-user">User</label><input type="text" id="nt-user" autocomplete="off">
+        <label for="nt-password">Password</label><input type="password" id="nt-password" autocomplete="new-password">
+      </div>
+    </fieldset>
+    <p class="note">Messages within a few seconds are sent together, at most one every 30 s. Addresses, tokens and
+      passwords are kept on the DAQ PC next to the control password; ******** stands for one that is set, an empty
+      field removes it.</p>
+    <div class="dialog-buttons">
+      <button type="button" id="nt-test-btn">Save and send a test</button>
+      <button value="ok" class="primary" id="nt-save">Save</button>
+      <button value="cancel" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="feeds-dialog">
   <h2>Status feeds</h2>
   <p>Programs and terminals can follow the DAQ without the interface. Anyone on the network can read them.</p>
@@ -559,6 +602,7 @@
 <button id="cmdlog-btn" hidden></button>
 <button id="feeds-btn" hidden></button>
 <button id="health-btn" hidden disabled></button>
+<button id="notify-btn" hidden disabled></button>
 <button id="server-stop-btn" hidden></button>
 <div id="toast"></div>
 
@@ -573,6 +617,7 @@
 <script src="/static/js/channel_view.js"></script>
 <script src="/static/js/channel_check.js"></script>
 <script src="/static/js/strips.js"></script>
+<script src="/static/js/notify.js"></script>
 <script src="/static/js/hk_panel.js"></script>
 <script src="/static/js/calib_panel.js"></script>
 <script src="/static/js/tools_panel.js"></script>
