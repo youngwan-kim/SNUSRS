@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VMM Slow Control</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
@@ -18,6 +19,7 @@
   <span class="status-pill idle" id="header-status">IDLE</span>
   <div class="sb-sep"></div>
   <button id="fec-ping-btn" class="sb-btn" disabled>Ping</button>
+  <button id="fec-link-btn" class="sb-btn" disabled>Links</button>
   <button id="fec-config-btn" class="sb-btn primary" disabled>Configure</button>
   <button id="fec-reset-btn" class="sb-btn" disabled>Reset</button>
   <div class="sb-sep"></div>
@@ -49,6 +51,11 @@
   <div class="sb-stat">
     <span class="sb-stat-lbl">Frames</span>
     <span class="sb-stat-val" id="stat-frames">—</span>
+  </div>
+  <div class="sb-sep"></div>
+  <div class="sb-stat" title="Frames missing from the frame counter sequence">
+    <span class="sb-stat-lbl">Lost</span>
+    <span class="sb-stat-val" id="stat-lost">—</span>
   </div>
   <div class="sb-sep"></div>
   <div class="sb-stat" id="stat-throughput-block" style="opacity:.35">
@@ -132,12 +139,7 @@
     <!-- ── Live Monitor page ───────────────────────────────────── -->
     <div class="page" id="page-monitor">
       <div class="toolbar">
-        <span style="font-size:.82rem;color:var(--text-dim)">Mode:</span>
-        <select id="mon-mode-select">
-          <option value="raw">Raw hits</option>
-          <option value="cluster">+ Online clustering</option>
-        </select>
-        <button id="mon-connect-btn" disabled>Connect</button>
+        <button id="mon-connect-btn">Pause plots</button>
         <span class="status-pill idle" id="mon-status">offline</span>
         <button id="mon-reset-btn" style="margin-left:.5rem">Reset histograms</button>
         <button id="mon-debug-btn" style="margin-left:.25rem">Debug</button>
@@ -165,12 +167,6 @@
         <div class="plot-box">
           <div class="plot-title">Channel occupancy</div>
           <div id="plot-occupancy" style="height:240px"></div>
-        </div>
-        <div class="plot-box">
-          <div class="plot-title">2D position (clusters)</div>
-          <div id="plot-2d" style="height:240px">
-            <div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-dim);font-size:.8rem">Enable clustering mode</div>
-          </div>
         </div>
         <div class="plot-box">
           <div class="plot-title">Charge spectrum per VMM</div>
@@ -212,8 +208,8 @@
       <div class="card">
         <div class="card-title">VMM ADC Readings</div>
         <p style="color:var(--text-dim);font-size:.75rem;margin-bottom:.75rem">
-          Temperature (TDO), PDO, and MO channels read via I2C from each VMM.
-          Values are raw ADC counts (0–2047). TDO is the on-chip temperature monitor.
+          Monitor output (MO) of each VMM, read by the ADC on the hybrid. The register sm5_sm0 selects
+          the signal; the temperature is only available when it is set to 67.
         </p>
         <div id="i2c-table"></div>
       </div>
@@ -229,9 +225,17 @@
   </main>
 </div>
 
+<section id="log-panel">
+  <div class="log-header">
+    <span>Log</span>
+    <span id="conn-status" class="status-pill idle">connecting</span>
+  </div>
+  <div id="log-list"></div>
+</section>
+
 <div id="toast"></div>
 
-<script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
+<script src="/static/vendor/plotly-2.35.2.min.js" charset="utf-8"></script>
 <script src="/static/js/app.js"></script>
 <script src="/static/js/config_panel.js"></script>
 <script src="/static/js/chmap_panel.js"></script>

@@ -177,13 +177,14 @@ function _plot(id, traces, layout) {
 function renderCalib() {
   const body = document.getElementById('calib-body');
   if (!body) return;
-  body.innerHTML = '';
-  body.appendChild(_makePedestalCard());
+  if (body.childElementCount) return;     // keep earlier results when coming back to the page
   body.appendChild(_makePulserDacCard());
   body.appendChild(_makeThrDacCard());
-  body.appendChild(_makeThresholdCard());
-  body.appendChild(_makeScurveCard());
-  body.appendChild(_makeLatencyCard());
+  // The cards below are not connected: the server routines are being ported again from vmmsc.
+  const pending = _card('Not available yet');
+  pending.appendChild(_p('Pedestal, threshold, S-curve and latency calibrations are being rewritten. '
+    + 'The previous version changed the peaking time of the whole chip. Use vmmsc for these for now.'));
+  body.appendChild(pending);
 }
 window.renderCalib = renderCalib;
 
@@ -245,16 +246,17 @@ function _makePulserDacCard() {
   const runBtn = _btn('Measure', 'primary');
   const area   = _resultsArea('pdac_area');
   runBtn.addEventListener('click', async () => {
-    const fec = _fecOrWarn(); if (!fec) return;
     runBtn.disabled = true;
     try {
-      const r = await apiPost('/api/calib/pulser_dac', {fec_cfg: fec});
+      await syncConfig();
+      const r = await apiPost('/api/calib/pulser_dac');
       _showResults('pdac_area');
       for (const [label, v] of Object.entries(r)) {
         const {panel, plotId, statId} = _vmmPanel(label, 240);
         document.getElementById('pdac_area').appendChild(panel);
         _plotDacChar(plotId, statId, v, 'Pulser setting [DAC]', 'Pulser DAC [mV]');
       }
+      window.dispatchEvent(new Event('resize'));   // the panels share one row
       toast('Pulser DAC char done', 'ok');
     } catch (e) { toast('Pulser DAC error: ' + e.message, 'err'); }
     runBtn.disabled = false;
@@ -271,16 +273,17 @@ function _makeThrDacCard() {
   const runBtn = _btn('Measure', 'primary');
   const area   = _resultsArea('tdac_area');
   runBtn.addEventListener('click', async () => {
-    const fec = _fecOrWarn(); if (!fec) return;
     runBtn.disabled = true;
     try {
-      const r = await apiPost('/api/calib/threshold_dac', {fec_cfg: fec});
+      await syncConfig();
+      const r = await apiPost('/api/calib/threshold_dac');
       _showResults('tdac_area');
       for (const [label, v] of Object.entries(r)) {
         const {panel, plotId, statId} = _vmmPanel(label, 240);
         document.getElementById('tdac_area').appendChild(panel);
         _plotDacChar(plotId, statId, v, 'Threshold setting [DAC]', 'Threshold DAC [mV]');
       }
+      window.dispatchEvent(new Event('resize'));   // the panels share one row
       toast('Threshold DAC char done', 'ok');
     } catch (e) { toast('Threshold DAC error: ' + e.message, 'err'); }
     runBtn.disabled = false;
@@ -302,19 +305,13 @@ function _plotDacChar(plotId, statId, v, xTitle, yTitle) {
   const slope_high  = _slope2(dac, mv, 2, 10);
   const offset_high = (mv[10] || 0) - slope_high * dac[10];
 
-  const legendName = `measured DAC [mV]\n`
-    + `slope low: ${slope_low.toFixed(2)}, offset low: ${offset_low.toFixed(2)}\n`
-    + `slope high: ${slope_high.toFixed(2)}, offset high: ${offset_high.toFixed(2)}`;
-
   _plot(plotId, [{
-    x: dac, y: mv, mode: 'lines+markers', name: legendName,
-    line:   {color: 'rgb(0,0,255)', width: 1},
-    marker: {color: 'rgb(0,0,255)', size: 4},
+    x: dac, y: mv, mode: 'lines+markers',
+    line: {color: '#4fc3f7', width: 1.5}, marker: {size: 5},
   }], {
-    title: {text: yTitle + ' vs ' + xTitle, font:{size:12}},
     xaxis: {title:{text: xTitle}, range:[0,1023]},
     yaxis: {title:{text: yTitle}, range:[0,1023]},
-    showlegend: true,
+    showlegend: false,
   });
 
   _setStat(statId,

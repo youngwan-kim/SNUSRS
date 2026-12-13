@@ -1,334 +1,272 @@
-"""
-Live SRS UDP packet monitor.
-Sniffs the data interface, decodes SRS VMM3a packets, accumulates rolling histograms.
-Packet format verified against CalibrationModule::Parse_VMM3_SRS in vmmsc source.
-"""
+"""Live monitor: receives SRS data frames on UDP and accumulates histograms per FEC and VMM."""
+import logging
 import socket
-import struct
 import threading
 import time
-import logging
-import collections
+from collections import deque
+
 import numpy as np
+
+from acquisition.decoder import NotSRSData, decode_frame
+from acquisition.pcapng import packet_block, udp_packet
+from core.settings import settings
 
 log = logging.getLogger(__name__)
 
-# SRS data packet constants
-SRS_DATA_ID    = 0x564d33  # top 3 bytes of the 4-byte data_id field
-SRS_HEADER_LEN = 16        # frame_counter(4) + data_id(4) + udp_ts(4) + overflow(4)
-SRS_HIT_LEN    = 6         # data1(4) + data2(2) per hit record
-DATA_PORT      = 6006
-
-RATE_WINDOW = 60  # seconds for rolling hit-rate window
-
-# Gray-to-binary lookup table for 12-bit BCID decoding.
-# GRAY_DECODE[gray_code] = binary_value
-# Reference: CalibrationModule::Gray2bin32
-GRAY_DECODE = [0] * 4096
-for _g in range(4096):
-    _b = _g
-    _mask = _b >> 1
-    while _mask:
-        _b ^= _mask
-        _mask >>= 1
-    GRAY_DECODE[_g] = _b
+N_VMM = 16              # VMMs per FEC
+N_CH = 64
+RATE_WINDOW = 5         # seconds averaged for the displayed hit rate
+RECEIVE_BUFFER = 32 * 1024 * 1024
+PCAP_QUEUE_SIZE = 4096
 
 
-def _decode_hit(data1: int, data2: int) -> dict | None:
-    """
-    Decode a 6-byte SRS hit record.
-    data2 bit layout (MSB first):
-      [15]    dataflag  — 1 = data hit, 0 = marker/trigger (discard)
-      [14]    OT        — over-threshold flag
-      [13:8]  channel   — strip/channel number (6 bits)
-      [7:0]   TDC       — fine timing (8 bits)
-    data1 bit layout:
-      [31:27] triggerOffset (5 bits, signed)
-      [26:22] vmmId     (5 bits)
-      [21:12] ADC       (10 bits)
-      [11:0]  BCID      (12 bits, Gray-coded)
-    """
-    dataflag = (data2 >> 15) & 0x1
-    if not dataflag:
-        return None   # marker or trigger word — not a hit
-
-    ot      = (data2 >> 14) & 0x1
-    channel = (data2 >>  8) & 0x3F
-    tdc     = (data2 >>  0) & 0xFF
-
-    offset  = (data1 >> 27) & 0x1F
-    if offset >= 16:
-        offset -= 32
-    vmm_id  = (data1 >> 22) & 0x1F
-    adc     = (data1 >> 12) & 0x3FF
-    bcid_g  = (data1 >>  0) & 0xFFF
-    bcid    = GRAY_DECODE[bcid_g]
-
-    return {
-        "channel": channel,
-        "vmm":     vmm_id,
-        "adc":     adc,
-        "bcid":    bcid,
-        "tdc":     tdc,
-        "ot":      ot,
-        "offset":  offset,
-    }
+def vmm_key(fec_id: int, vmm: int) -> str:
+    """Identifier used in snapshots, e.g. "2.5" for FEC 2, VMM 5 (hybrid 2, chip 1)."""
+    return f"{fec_id}.{vmm}"
 
 
-class HistogramAccumulator:
-    """Thread-safe rolling histograms for the live dashboard."""
+class FecHistograms:
+    """Counts of one FEC. The FEC ID is the one in the data, i.e. the last IP octet modulo 16."""
 
-    def __init__(self, n_vmm: int = 16, n_ch: int = 64):
-        self.n_vmm = n_vmm
-        self.n_ch  = n_ch
+    def __init__(self):
+        self.adc = np.zeros((N_VMM, 1024), np.int64)
+        self.bcid = np.zeros((N_VMM, 128), np.int64)            # 32 counts per bin
+        self.tdc = np.zeros((N_VMM, 256), np.int64)
+        self.channel_adc = np.zeros((N_VMM, 64, N_CH), np.int64)  # 16 ADC counts per bin
+        self.over_threshold = np.zeros(N_VMM, np.int64)
+        self.frames = 0
+        self.lost_frames = 0
+        self._last_counter: int | None = None
+
+    def count_frame(self, counter: int):
+        self.frames += 1
+        if self._last_counter is not None:
+            step = (counter - self._last_counter) & 0xFFFFFFFF
+            if 1 < step < 0x80000000:       # a step backwards is a FEC restart, not a loss
+                self.lost_frames += step - 1
+        self._last_counter = counter
+
+    def add(self, frame):
+        vmm = frame.vmm % N_VMM
+
+        def fill(hist, *index):
+            flat = np.ravel_multi_index((vmm, *index), hist.shape)
+            hist += np.bincount(flat, minlength=hist.size).reshape(hist.shape)
+
+        fill(self.adc, frame.adc)
+        fill(self.bcid, frame.bcid >> 5)
+        fill(self.tdc, frame.tdc)
+        fill(self.channel_adc, frame.adc >> 4, frame.channel)
+        self.over_threshold += np.bincount(vmm, weights=frame.over_threshold,
+                                           minlength=N_VMM).astype(np.int64)
+
+
+class Histograms:
+    """Thread-safe collection of histograms for all FECs."""
+
+    def __init__(self):
         self._lock = threading.Lock()
         self.reset()
 
     def reset(self):
-        with self._lock if hasattr(self, "_lock") else _null_ctx():
-            self.adc_counts   = np.zeros(1024, dtype=np.int64)
-            self.ch_occ       = np.zeros((self.n_vmm, self.n_ch), dtype=np.int64)
-            self.ot_counts    = np.zeros(self.n_vmm, dtype=np.int64)
-            self.adc_per_vmm  = np.zeros((self.n_vmm, 1024), dtype=np.int64)
-            # ch_adc_2d[vmm][adc_bin][channel] — 64 adc bins (16 counts/bin)
-            self.ch_adc_2d    = np.zeros((self.n_vmm, 64, self.n_ch), dtype=np.int64)
-            # bcid_per_vmm: 128 bins (12-bit BCID, 32 counts/bin)
-            self.bcid_per_vmm = np.zeros((self.n_vmm, 128), dtype=np.int64)
-            # tdc_per_vmm: full 256-bin TDC histogram (8-bit)
-            self.tdc_per_vmm  = np.zeros((self.n_vmm, 256), dtype=np.int64)
-            self.total_hits   = 0
-            self.total_frames = 0
-            self._rate_times  = collections.deque()
-            self.start_time   = time.time()
-
-    def add_frame(self, hits: list[dict]):
-        now = time.time()
         with self._lock:
-            self.total_frames += 1
-            cutoff = now - RATE_WINDOW
-            for h in hits:
-                self.total_hits += 1
-                adc = min(h["adc"], 1023)
-                self.adc_counts[adc] += 1
-                vmm = h["vmm"] % self.n_vmm
-                ch  = h["channel"] % self.n_ch
-                self.ch_occ[vmm, ch] += 1
-                if h["ot"]:
-                    self.ot_counts[vmm] += 1
-                self._rate_times.append(now)
-                self.adc_per_vmm[vmm, adc] += 1
-                adc_bin = adc >> 4   # 64 bins, 16 ADC counts each
-                self.ch_adc_2d[vmm, adc_bin, ch] += 1
-                self.bcid_per_vmm[vmm, h["bcid"] >> 5] += 1  # 128 bins
-                self.tdc_per_vmm[vmm, h["tdc"]] += 1
-            while self._rate_times and self._rate_times[0] < cutoff:
-                self._rate_times.popleft()
+            self._fecs: dict[int, FecHistograms] = {}
+            self._recent: deque[list] = deque()     # [second, hits]
+            self.total_hits = 0
+            self.start_time = time.time()
+            self.stop_time: float | None = None
 
-    def snapshot(self) -> dict:
-        now = time.time()
+    def freeze(self):
+        """Stop the clock when data taking ends; the histograms stay available."""
         with self._lock:
-            elapsed = max(now - self.start_time, 1e-3)
-            rate = len(self._rate_times) / min(elapsed, RATE_WINDOW)
-            # Only include VMMs that have recorded at least one hit
-            active = [v for v in range(self.n_vmm)
-                      if self.adc_per_vmm[v].sum() > 0]
+            self.stop_time = time.time()
+
+    def add(self, frame):
+        now = int(time.time())
+        with self._lock:
+            fec = self._fecs.setdefault(frame.fec_id, FecHistograms())
+            fec.count_frame(frame.counter)
+            if frame.n_hits:
+                fec.add(frame)
+            self.total_hits += frame.n_hits
+            if self._recent and self._recent[-1][0] == now:
+                self._recent[-1][1] += frame.n_hits
+            else:
+                self._recent.append([now, frame.n_hits])
+            while self._recent[0][0] <= now - RATE_WINDOW - 1:
+                self._recent.popleft()
+
+    def _rate(self) -> float:
+        if self.stop_time is not None:
+            return 0.0
+        now = time.time()
+        # whole seconds only, so the current partial second does not pull the rate down
+        hits = sum(n for second, n in self._recent if now - RATE_WINDOW - 1 < second <= now - 1)
+        return hits / min(RATE_WINDOW, max(now - self.start_time, 1.0))
+
+    def summary(self) -> dict:
+        with self._lock:
             return {
-                "running":      True,
-                "total_hits":   int(self.total_hits),
-                "total_frames": int(self.total_frames),
-                "hit_rate_hz":  round(rate, 1),
-                "elapsed_s":    round(elapsed, 1),
-                "adc":          self.adc_counts.tolist(),
-                "ch_occ":       self.ch_occ.tolist(),
-                "ot_per_vmm":   self.ot_counts.tolist(),
-                # per-VMM spectra (only active VMMs)
-                "adc_per_vmm":  {str(v): self.adc_per_vmm[v].tolist() for v in active},
-                "ch_adc_2d":    {str(v): self.ch_adc_2d[v].tolist() for v in active},
-                "bcid_per_vmm": {str(v): self.bcid_per_vmm[v].tolist() for v in active},
-                "tdc_per_vmm":  {str(v): self.tdc_per_vmm[v].tolist() for v in active},
+                "total_hits": self.total_hits,
+                "total_frames": sum(f.frames for f in self._fecs.values()),
+                "lost_frames": sum(f.lost_frames for f in self._fecs.values()),
+                "hit_rate_hz": round(self._rate(), 1),
+                "elapsed_s": round((self.stop_time or time.time()) - self.start_time, 1),
             }
 
-
-class _null_ctx:
-    def __enter__(self): return self
-    def __exit__(self, *a): pass
+    def snapshot(self) -> dict:
+        result = self.summary()
+        with self._lock:
+            active = [(vmm_key(fec_id, v), f, v)
+                      for fec_id, f in sorted(self._fecs.items())
+                      for v in range(N_VMM) if f.adc[v].any()]
+            total = sum((f.adc.sum(axis=0) for f in self._fecs.values()), np.zeros(1024, np.int64))
+            result |= {
+                "adc": total.tolist(),
+                "channels_per_vmm": {k: f.channel_adc[v].sum(axis=0).tolist() for k, f, v in active},
+                "over_threshold": {k: int(f.over_threshold[v]) for k, f, v in active},
+                "adc_per_vmm": {k: f.adc[v].tolist() for k, f, v in active},
+                "ch_adc_2d": {k: f.channel_adc[v].tolist() for k, f, v in active},
+                "bcid_per_vmm": {k: f.bcid[v].tolist() for k, f, v in active},
+                "tdc_per_vmm": {k: f.tdc[v].tolist() for k, f, v in active},
+            }
+        return result
 
 
 class AcqMonitor:
-    """Sniffs UDP traffic on DATA_PORT and feeds the histogram accumulator."""
+    """Listens on the data port in a background thread while acquisition is on."""
 
     def __init__(self):
+        self.hist = Histograms()
         self._thread: threading.Thread | None = None
-        self._stop_evt = threading.Event()
-        self.hist = HistogramAccumulator()
-        # Debug counters (updated by the listener thread, read by endpoints)
-        self._dbg_lock         = threading.Lock()
-        self._pkts_received    = 0
-        self._pkts_id_ok       = 0
-        self._pkts_id_mismatch = 0
-        self._records_total    = 0
-        self._records_hits     = 0
-        self._records_markers  = 0
-        self._last_pkt_size    = 0
-        self._last_data_id_hex = "—"
-        self._last_hit_sample  = None   # last decoded hit dict
-        # pcapng WebSocket subscriber state
-        self._pcap_lock   = threading.Lock()
-        self._pcap_clients: set = set()         # asyncio.Queue instances
-        self._pcap_loop   = None                # asyncio event loop
+        self._stop = threading.Event()
+        self._daq_ip = "0.0.0.0"
+        self._debug = {}
+        self._pcap_lock = threading.Lock()
+        self._pcap_clients: dict = {}       # asyncio.Queue → event loop
+        self.pcap_dropped = 0
+        self._reset_debug()
 
-    def start(self, config: dict):
-        if self._thread and self._thread.is_alive():
+    def _reset_debug(self):
+        self._debug = {"pkts_received": 0, "pkts_id_ok": 0, "pkts_id_mismatch": 0,
+                       "records_total": 0, "records_hits": 0, "records_markers": 0,
+                       "last_pkt_size": 0, "last_error": None, "last_hit": None}
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self, daq_ip: str = "0.0.0.0"):
+        """Clear the histograms and start listening. Raises OSError if the port is unavailable."""
+        if self.running:
             return
-        self._stop_evt.clear()
+        self._daq_ip = daq_ip
+        self._stop.clear()
+        self._reset_debug()
+        self.pcap_dropped = 0
         self.hist.reset()
-        with self._dbg_lock:
-            self._pkts_received = self._pkts_id_ok = self._pkts_id_mismatch = 0
-            self._records_total = self._records_hits = self._records_markers = 0
-            self._last_pkt_size = 0
-            self._last_data_id_hex = "—"
-            self._last_hit_sample = None
-        self._thread = threading.Thread(target=self._run, daemon=True)
+        sock = self._open_socket()      # bind here, so that a failure reaches the caller
+        self._thread = threading.Thread(target=self._run, args=(sock,), daemon=True)
         self._thread.start()
-        log.info("AcqMonitor started on UDP port %d", DATA_PORT)
 
     def stop(self):
-        self._stop_evt.set()
+        self._stop.set()
         if self._thread:
             self._thread.join(timeout=3)
-        log.info("AcqMonitor stopped — pkts=%d id_ok=%d hits=%d markers=%d",
-                 self._pkts_received, self._pkts_id_ok,
-                 self._records_hits, self._records_markers)
+            self.hist.freeze()
+        self._thread = None
 
-    def register_pcap_client(self, queue, loop) -> None:
-        with self._pcap_lock:
-            self._pcap_clients.add(queue)
-            self._pcap_loop = loop
+    @staticmethod
+    def _open_socket() -> socket.socket:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if hasattr(socket, "SO_REUSEPORT"):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        size = RECEIVE_BUFFER
+        while size >= 1 << 20:          # take the largest buffer the system allows
+            try:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, size)
+                break
+            except OSError:
+                size //= 2
+        try:
+            sock.bind(("", settings.data_port))
+        except OSError:
+            sock.close()
+            raise
+        sock.settimeout(0.2)
+        return sock
 
-    def unregister_pcap_client(self, queue) -> None:
-        with self._pcap_lock:
-            self._pcap_clients.discard(queue)
+    def _run(self, sock: socket.socket):
+        with sock:
+            while not self._stop.is_set():
+                try:
+                    data, address = sock.recvfrom(65535)
+                except TimeoutError:
+                    continue
+                try:
+                    self._process(data, address)
+                except Exception:
+                    log.exception("Error while processing a data frame")
+
+    def _process(self, data: bytes, address: tuple[str, int]):
+        debug = self._debug
+        debug["pkts_received"] += 1
+        debug["last_pkt_size"] = len(data)
+        self._forward_pcap(data, address)
+        try:
+            frame = decode_frame(data)
+        except NotSRSData as exc:
+            debug["pkts_id_mismatch"] += 1
+            debug["last_error"] = str(exc)
+            return
+        if frame is None:
+            return
+        debug["pkts_id_ok"] += 1
+        debug["records_total"] += frame.n_records
+        debug["records_hits"] += frame.n_hits
+        debug["records_markers"] += frame.n_records - frame.n_hits
+        if frame.n_hits:
+            debug["last_hit"] = {"fec": frame.fec_id, "vmm": int(frame.vmm[-1]),
+                                 "channel": int(frame.channel[-1]), "adc": int(frame.adc[-1]),
+                                 "bcid": int(frame.bcid[-1]), "tdc": int(frame.tdc[-1]),
+                                 "ot": int(frame.over_threshold[-1])}
+        self.hist.add(frame)
 
     def snapshot(self) -> dict:
-        if not (self._thread and self._thread.is_alive()):
-            return {"running": False, "total_hits": 0, "total_frames": 0,
-                    "hit_rate_hz": 0, "elapsed_s": 0,
-                    "adc": [], "ch_occ": [], "ot_per_vmm": []}
-        return self.hist.snapshot()
+        return {"running": self.running, **self.hist.snapshot()}
 
     def debug_snapshot(self) -> dict:
-        with self._dbg_lock:
-            return {
-                "running":           bool(self._thread and self._thread.is_alive()),
-                "pkts_received":     self._pkts_received,
-                "pkts_id_ok":        self._pkts_id_ok,
-                "pkts_id_mismatch":  self._pkts_id_mismatch,
-                "records_total":     self._records_total,
-                "records_hits":      self._records_hits,
-                "records_markers":   self._records_markers,
-                "last_pkt_size":     self._last_pkt_size,
-                "last_data_id_hex":  self._last_data_id_hex,
-                "last_hit":          self._last_hit_sample,
-            }
+        return {"running": self.running, "pcap_dropped": self.pcap_dropped, **self._debug}
 
-    def _run(self):
-        try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            try:
-                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
-            except AttributeError:
-                pass
-            sock.bind(("", DATA_PORT))
-            sock.settimeout(0.5)
-            log.info("Listening for SRS data on UDP port %d", DATA_PORT)
+    # ── browser recording ────────────────────────────────────────────────────
 
-            while not self._stop_evt.is_set():
-                try:
-                    data, addr = sock.recvfrom(65535)
-                except socket.timeout:
-                    continue
-                self._process_packet(data)
-        except Exception:
-            log.exception("AcqMonitor error")
-        finally:
-            try:
-                sock.close()
-            except Exception:
-                pass
-
-    def _process_packet(self, data: bytes):
-        with self._dbg_lock:
-            self._pkts_received += 1
-            self._last_pkt_size = len(data)
-
-        if len(data) < SRS_HEADER_LEN:
-            return
-
-        frame_counter = struct.unpack_from(">I", data, 0)[0]
-        raw_id_word   = struct.unpack_from(">I", data, 4)[0]
-        data_id       = raw_id_word >> 8   # top 3 bytes
-
-        with self._dbg_lock:
-            self._last_data_id_hex = hex(raw_id_word)
-
-        if data_id != SRS_DATA_ID:
-            with self._dbg_lock:
-                self._pkts_id_mismatch += 1
-            log.debug("Unknown data_id %s (expected 0x%x), pkt %dB",
-                      hex(raw_id_word), SRS_DATA_ID, len(data))
-            return
-
-        with self._dbg_lock:
-            self._pkts_id_ok += 1
-
-        hits = []
-        offset = SRS_HEADER_LEN
-        n_records = 0
-        n_markers = 0
-
-        while offset + SRS_HIT_LEN <= len(data):
-            d1 = struct.unpack_from(">I", data, offset)[0]
-            d2 = struct.unpack_from(">H", data, offset + 4)[0]
-            hit = _decode_hit(d1, d2)
-            if hit is not None:
-                hits.append(hit)
-            else:
-                n_markers += 1
-            n_records += 1
-            offset += SRS_HIT_LEN
-
-        with self._dbg_lock:
-            self._records_total   += n_records
-            self._records_hits    += len(hits)
-            self._records_markers += n_markers
-            if hits:
-                self._last_hit_sample = hits[-1]
-
-        if hits:
-            self.hist.add_frame(hits)
-        elif n_records > 0:
-            # Frame with only markers (trigger records, no actual hits) — still count it
-            self.hist.add_frame([])
-
-        # Forward raw packet to any pcapng WebSocket subscribers
+    def register_pcap_client(self, queue, loop):
         with self._pcap_lock:
-            if self._pcap_clients and self._pcap_loop:
-                ts_us = int(time.time() * 1_000_000)
-                payload = (ts_us, bytes(data))
-                for q in list(self._pcap_clients):
-                    try:
-                        self._pcap_loop.call_soon_threadsafe(q.put_nowait, payload)
-                    except Exception:
-                        pass
+            self._pcap_clients[queue] = loop
+
+    def unregister_pcap_client(self, queue):
+        with self._pcap_lock:
+            self._pcap_clients.pop(queue, None)
+
+    def _forward_pcap(self, data: bytes, address: tuple[str, int]):
+        with self._pcap_lock:
+            if not self._pcap_clients:
+                return
+            packet = udp_packet(data, address, (self._daq_ip, settings.data_port))
+            block = packet_block(int(time.time() * 1e6), packet)
+            for queue, loop in self._pcap_clients.items():
+                loop.call_soon_threadsafe(self._enqueue, queue, block)
+
+    def _enqueue(self, queue, block: bytes):
+        if queue.full():
+            self.pcap_dropped += 1      # reported to the user; never drop silently
+        else:
+            queue.put_nowait(block)
 
 
-# Application-global monitor
-_monitor: AcqMonitor | None = None
+_monitor = AcqMonitor()
 
 
 def get_monitor() -> AcqMonitor:
-    global _monitor
-    if _monitor is None:
-        _monitor = AcqMonitor()
     return _monitor

@@ -22,16 +22,14 @@ document.getElementById('i2c-auto-chk').addEventListener('change', function() {
 
 async function readI2C() {
   if (!App.config) return;
-  const now = new Date().toISOString();
+  const now = new Date();
 
-  const results = {};
-  for (const fec of App.config.fecs) {
-    try {
-      const r = await apiPost('/api/fec/i2c_status', { fec_cfg: fec });
-      if (r.ok) Object.assign(results, r.readings);
-    } catch(e) {
-      toast('I2C read error: ' + e.message, 'err');
-    }
+  let results;
+  try {
+    results = (await apiPost('/api/fec/i2c_status')).readings;
+  } catch (e) {
+    toast('ADC read error: ' + e.message, 'err');
+    return;
   }
 
   renderI2CTable(results);
@@ -48,6 +46,7 @@ function renderI2CTable(readings) {
   let html = `<table style="border-collapse:collapse;font-size:.8rem;font-family:var(--mono);width:100%">
     <thead><tr style="background:var(--card)">
       <th style="padding:.3rem .6rem;text-align:left;color:var(--text-dim)">VMM</th>
+      <th style="padding:.3rem .6rem;text-align:left;color:var(--text-dim)">Signal</th>
       <th style="padding:.3rem .6rem;text-align:right;color:var(--text-dim)">Temperature (°C)</th>
       <th style="padding:.3rem .6rem;text-align:right;color:var(--text-dim)">Raw MO (mV)</th>
     </tr></thead><tbody>`;
@@ -64,6 +63,7 @@ function renderI2CTable(readings) {
     }
     html += `<tr style="border-bottom:1px solid var(--border);${bg ? 'background:'+bg : ''}">
       <td style="padding:.25rem .6rem">${label}</td>
+      <td style="padding:.25rem .6rem">${vals.signal}</td>
       <td style="padding:.25rem .6rem;text-align:right;color:${tempColor};font-weight:600">${temp}</td>
       <td style="padding:.25rem .6rem;text-align:right;color:var(--text-dim)">${raw}</td>
     </tr>`;

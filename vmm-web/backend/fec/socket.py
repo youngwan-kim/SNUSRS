@@ -1,78 +1,69 @@
 """
-UDP socket for SRS FEC communication.
-Opens a fresh socket per exchange and closes it immediately after,
-so the Qt app can always reclaim port 6007 when needed.
-Blocking I/O runs in a thread-pool executor to stay uvloop-compatible.
+UDP command socket for SRS FECs.
+
+A fresh socket is opened per exchange and closed right after, so that vmmsc can use the reply port
+when this program is idle. One process-wide lock covers every exchange, including the three-step
+I2C reads, so commands can never overlap.
 """
 import asyncio
-import socket
 import logging
+import socket
+import threading
+import time
+
+from core.settings import settings
 
 log = logging.getLogger(__name__)
 
-RECV_TIMEOUT = 3.0  # seconds
-BIND_PORT    = 6007  # must match fec_port in the FEC config
+MIN_REPLY_SIZE = 16     # same check as FECConfigModule::CheckIpPortSize
+
+# Re-entrant: a multi-step transaction holds it around several exchanges.
+command_lock = threading.RLock()
 
 
-def _blocking_send_recv(data: bytes, dest_ip: str, dest_port: int,
-                        bind_port: int, timeout: float) -> bytes | None:
-    """Open socket, send, receive reply, close — all blocking, runs in executor."""
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
+def exchange(data: bytes, dest_ip: str, dest_port: int) -> bytes | None:
+    """
+    Send one command and return the reply, or None on timeout. Blocking.
+    Datagrams from any other address or port are ignored.
+    """
+    with command_lock, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
+        if hasattr(socket, "SO_REUSEPORT"):
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
-        except AttributeError:
-            pass
-        s.settimeout(timeout)
-        s.bind(("", bind_port))
-        s.sendto(data, (dest_ip, dest_port))
         try:
-            reply, _ = s.recvfrom(4096)
-            return reply
-        except socket.timeout:
-            log.warning("Timeout waiting for reply from %s:%d", dest_ip, dest_port)
+            s.bind(("", settings.reply_port))
+            s.sendto(data, (dest_ip, dest_port))
+        except OSError as exc:
+            log.error("Cannot send to %s:%d: %s", dest_ip, dest_port, exc)
             return None
-    finally:
-        s.close()
-
-
-def _blocking_send_only(data: bytes, dest_ip: str, dest_port: int):
-    """Fire-and-forget — no bind, no reply expected (used for broadcast ACQ)."""
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        s.sendto(data, (dest_ip, dest_port))
-    finally:
-        s.close()
+        deadline = time.monotonic() + settings.reply_timeout
+        while (remaining := deadline - time.monotonic()) > 0:
+            s.settimeout(remaining)
+            try:
+                reply, (ip, port) = s.recvfrom(4096)
+            except TimeoutError:
+                break
+            except OSError as exc:      # e.g. ICMP port unreachable
+                log.warning("No reply from %s:%d: %s", dest_ip, dest_port, exc)
+                return None
+            if port == dest_port and ip == dest_ip and len(reply) >= MIN_REPLY_SIZE:
+                return reply
+            log.debug("Ignored %d-byte datagram from %s:%d", len(reply), ip, port)
+        log.warning("Timeout waiting for reply from %s:%d", dest_ip, dest_port)
+        return None
 
 
 class FECSocket:
-    def __init__(self, bind_port: int = BIND_PORT):
-        self._bind_port = bind_port
-        self._lock = asyncio.Lock()
+    """Async wrapper: runs the blocking exchange in a worker thread."""
 
     async def send_recv(self, data: bytes, dest_ip: str, dest_port: int) -> bytes | None:
-        loop = asyncio.get_event_loop()
-        async with self._lock:
-            return await loop.run_in_executor(
-                None,
-                _blocking_send_recv,
-                data, dest_ip, dest_port, self._bind_port, RECV_TIMEOUT,
-            )
-
-    async def send_only(self, data: bytes, dest_ip: str, dest_port: int):
-        loop = asyncio.get_event_loop()
-        await loop.run_in_executor(
-            None, _blocking_send_only, data, dest_ip, dest_port,
-        )
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            None, exchange, data, dest_ip, dest_port)
 
 
-_fec_socket: FECSocket | None = None
+_fec_socket = FECSocket()
 
 
 def get_fec_socket() -> FECSocket:
-    global _fec_socket
-    if _fec_socket is None:
-        _fec_socket = FECSocket()
     return _fec_socket
