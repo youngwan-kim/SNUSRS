@@ -35,6 +35,7 @@
       <button data-click="fec-link-btn">Check links</button>
       <button data-click="fec-config-btn">Configure</button>
       <button data-click="hk-read-btn">Read temperatures</button>
+      <button data-click="health-btn">Health check (test pulses)</button>
       <hr>
       <button data-click="alarm-ack-btn">Acknowledge alarms</button>
       <button data-click="alarm-settings-btn">Alarm settings…</button>
@@ -316,6 +317,10 @@
           <div id="plot-hitrate" style="height:240px"></div>
         </div>
         <div class="plot-box">
+          <div class="plot-title">Hit rate per VMM / time</div>
+          <div id="plot-rate-vmm" style="height:240px"></div>
+        </div>
+        <div class="plot-box">
           <div class="plot-title">VMM temperature / time</div>
           <div id="plot-temp" style="height:240px"></div>
         </div>
@@ -360,6 +365,24 @@
           <div class="plot-box"><div class="plot-title">Fine time (TDC)</div><div id="plot-chv-tdc" style="height:220px"></div></div>
           <div class="plot-box"><div class="plot-title">Coarse time (BCID)</div><div id="plot-chv-bcid" style="height:220px"></div></div>
         </div>
+      </div>
+
+      <!-- Channels far from the median of their VMM -->
+      <div class="card" id="cc-view">
+        <div class="card-title">Noisy and dead channels</div>
+        <div class="toolbar cc-tools">
+          <label for="cc-noisy">Noisy above</label><input type="number" id="cc-noisy" min="1.5" step="0.5" value="5"> × median
+          <label for="cc-dead">low below</label><input type="number" id="cc-dead" min="0" max="0.9" step="0.05" value="0.1"> × median
+          <button id="cc-check-btn" disabled>Check</button>
+          <button id="cc-mask-btn" disabled title="Mask the ticked channels in the active configuration">Mask ticked channels</button>
+          <span class="note" id="cc-note">Uses the hits since the last reset. Needs hits spread over the chips (noise, source,
+            cosmics); with a narrow beam the channels outside it look dead.</span>
+        </div>
+        <div id="cc-summary"></div>
+        <div class="table-wrap cc-table"><table class="list">
+          <thead><tr><th></th><th>VMM</th><th>Channel</th><th>Hits</th><th>× median</th><th>Verdict</th></tr></thead>
+          <tbody id="cc-body"></tbody>
+        </table></div>
       </div>
 
       <!-- Per-VMM channel×ADC heatmaps (dynamically populated) -->
@@ -505,6 +528,7 @@
 <button id="proc-settings-btn" hidden></button>
 <button id="cmdlog-btn" hidden></button>
 <button id="feeds-btn" hidden></button>
+<button id="health-btn" hidden disabled></button>
 <button id="server-stop-btn" hidden></button>
 <div id="toast"></div>
 
@@ -517,6 +541,7 @@
 <script src="/static/js/fec_panel.js"></script>
 <script src="/static/js/monitor.js"></script>
 <script src="/static/js/channel_view.js"></script>
+<script src="/static/js/channel_check.js"></script>
 <script src="/static/js/hk_panel.js"></script>
 <script src="/static/js/calib_panel.js"></script>
 <script src="/static/js/tools_panel.js"></script>

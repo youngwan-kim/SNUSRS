@@ -15,6 +15,7 @@ log = logging.getLogger(__name__)
 N_VMM = 16              # VMMs per FEC
 N_CH = 64
 RATE_WINDOW = 5         # seconds averaged for the displayed hit rate
+RATE_HISTORY = 600      # seconds of hit rate per VMM kept for the plot
 RECEIVE_BUFFER = 32 * 1024 * 1024
 BATCH_HITS = 100_000    # hits collected before they are counted; reading counts them at once
 
@@ -142,6 +143,8 @@ class Histograms:
             self._fecs: dict[int, FecHistograms] = {}
             self._senders: dict[str, dict] = {}     # IP → {"frames", "ids": FEC IDs in its data}
             self._recent: deque[list] = deque()     # [second, hits]
+            # [second, {FEC ID: hits per VMM}], for the rate per VMM over time
+            self._per_vmm: deque[list] = deque(maxlen=RATE_HISTORY)
             self.total_hits = 0
             self.start_time = time.time()
             self.stop_time: float | None = None
@@ -174,6 +177,15 @@ class Histograms:
             if frame.n_hits:
                 fec.add(frame)
             self.total_hits += frame.n_hits
+            if frame.n_hits:
+                if not self._per_vmm or self._per_vmm[-1][0] != now:
+                    self._per_vmm.append([now, {}])
+                second = self._per_vmm[-1][1]
+                counts = np.bincount(frame.vmm % N_VMM, minlength=N_VMM)
+                if frame.fec_id in second:
+                    second[frame.fec_id] += counts
+                else:
+                    second[frame.fec_id] = counts
             if self._recent and self._recent[-1][0] == now:
                 self._recent[-1][1] += frame.n_hits
             else:
@@ -223,8 +235,37 @@ class Histograms:
             "ch_adc_2d": {k: a[2][v].tolist() for k, a, v in active},
             "bcid_per_vmm": {k: a[3][v].tolist() for k, a, v in active},
             "tdc_per_vmm": {k: a[4][v].tolist() for k, a, v in active},
+            "rate_per_vmm": self.rate_per_vmm(),
         }
         return result
+
+    def hits_per_channel(self) -> tuple[dict[int, np.ndarray], dict[str, set[int]]]:
+        """Hits per FEC ID as [vmm, channel], and the FEC IDs seen from each sender IP."""
+        with self._lock:
+            return ({fec_id: f.hits.copy() for fec_id, f in self._fecs.items()},
+                    {ip: set(s["ids"]) for ip, s in self._senders.items()})
+
+    def rate_per_vmm(self) -> dict:
+        """
+        Hits per second of each VMM over the last minutes: {"t": [seconds], "hz": {key: [...]}}.
+        Whole seconds only; seconds without hits count as 0 while data is being taken.
+        """
+        with self._lock:
+            history = [(second, {k: v.copy() for k, v in counts.items()}) for second, counts in self._per_vmm]
+            end = int(self.stop_time) if self.stop_time is not None else int(time.time()) - 1
+        history = [(second, counts) for second, counts in history if second <= end]
+        if not history:
+            return {"t": [], "hz": {}}
+        first = max(history[0][0], end - RATE_HISTORY + 1)
+        times = list(range(first, end + 1))
+        rates: dict[str, list[int]] = {}
+        for second, counts in history:
+            if second < first:
+                continue
+            for fec_id, per_vmm in counts.items():
+                for vmm in np.flatnonzero(per_vmm):
+                    rates.setdefault(vmm_key(fec_id, int(vmm)), [0] * len(times))[second - first] = int(per_vmm[vmm])
+        return {"t": times, "hz": dict(sorted(rates.items(), key=lambda kv: tuple(map(int, kv[0].split("."))))) }
 
     def channel(self, fec_id: int, vmm: int, channel: int) -> dict:
         """Spectra of one channel; all zero if it has no hits."""

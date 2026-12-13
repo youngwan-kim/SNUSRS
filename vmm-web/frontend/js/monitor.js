@@ -98,7 +98,7 @@ document.getElementById('mon-reset-btn').addEventListener('click', async () => {
 function _clearPlots() {
   _hitrateX = []; _hitrateY = [];
   _plotsInit = {};
-  ['plot-hitrate','plot-run-rate','plot-run-adc','plot-adc','plot-occupancy',
+  ['plot-hitrate','plot-rate-vmm','plot-run-rate','plot-run-adc','plot-adc','plot-occupancy',
    'plot-adc-vmm','plot-ch-adc-all', ...CHANNEL_PLOTS].forEach(id => {
     const el = document.getElementById(id);
     if (el) Plotly.purge(el);
@@ -185,6 +185,9 @@ function updatePlots(snap) {
 
   if (onRunPage) return;
 
+  // ── Hit rate per VMM: a VMM or hybrid that stops sending shows up here ───
+  _updateRatePerVmm(snap.rate_per_vmm);
+
   // ── Channel occupancy heatmap ─────────────────────────────────────────────
   const vmms = Object.keys(snap.channels_per_vmm);
   if (vmms.length) {
@@ -215,6 +218,20 @@ function updatePlots(snap) {
     Array.from({ length: 256 }, (_, i) => i), 'TDC');
 
   updateChannelView(snap);
+}
+
+function _updateRatePerVmm(rates) {
+  if (!rates || !rates.t.length) return;
+  const x = rates.t.map(t => new Date(t * 1000));
+  const traces = Object.entries(rates.hz).map(([key, y], i) => ({
+    x, y, name: vmmLabel(key), type: 'scatter', mode: 'lines',
+    line: { color: PLOT_COLORS[i % PLOT_COLORS.length], width: 1.3 } }));
+  _ensurePlot('plot-rate-vmm', traces, {
+    ..._LAYOUT_BASE,
+    xaxis: { ..._LAYOUT_BASE.xaxis, title: { text: 'time', font: { size: 10 } } },
+    yaxis: { ..._LAYOUT_BASE.yaxis, rangemode: 'tozero', title: { text: 'Hz', font: { size: 10 } } },
+    legend: { font: { size: 10 }, bgcolor: 'transparent' }, showlegend: true,
+  });
 }
 
 // Keys from the server look like "2.5": FEC 2, VMM 5 (the FEC ID in the data: last IP byte modulo 16)

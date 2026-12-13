@@ -7,6 +7,11 @@ const _ACQ = ms => ['acq_ms', 'Time per step [ms]', ms, 50, 100000];
 
 // Parameters: [name, label, default, min, max], a list of choices, or a tick box
 const CALIBRATIONS = {
+  health: { title: 'Health check (test pulses)',
+    params: [_VMM, ['acq_ms', 'Pulse time [ms]', 1000, 100, 100000], ['pulser_dac', 'Pulser DAC (0 = automatic)', 0, 0, 1023]],
+    text: 'Sends test pulses to every channel, with the threshold half-way up the pulse, and compares each channel '
+      + 'with the others of its VMM (dead, weak) and its charge with the last health check (changed by more than 10 %). '
+      + 'Takes a few seconds. Nothing is changed in the configuration.' },
   pedestal: { title: 'Pedestal', params: [_VMM],
     text: 'Reads the baseline of every channel with the ADC on the hybrid.' },
   threshold: { title: 'Threshold: measure', params: [_VMM],
@@ -140,6 +145,8 @@ function renderCalibState(state, enable) {
   enable('calib-start-btn', hasControl() && state.revision > 0 && !state.busy && !c.active
     && !state.acq_running && !run.active && !run.message);
   enable('calib-stop-btn', hasControl() && c.active && !c.stopping);
+  enable('health-btn', hasControl() && state.revision > 0 && !state.busy && !c.active
+    && !state.acq_running && !run.active && !run.message);
   enable('calib-apply-btn', hasControl() && c.can_apply && !state.busy && !run.active && !run.message);
   _calibEl('progress').value = c.active ? c.progress : 0;
   const title = CALIBRATIONS[c.kind]?.title;
@@ -229,6 +236,25 @@ function _drawDac(result, name) {
 }
 
 const _DRAW = {
+  health(r) {
+    const when = r.compared_with ? new Date(r.compared_with * 1000).toLocaleString('sv-SE') : null;
+    for (const v of r.vmms) {
+      const old = v.previous;
+      _calibPlot(`${v.label}: test pulse hits`,
+        (v.median ? `Median ${Math.round(v.median)} hits (${v.rate_hz} Hz). ` : 'No test pulse hits. ')
+        + `Dead: ${_list(v.dead)}${v.newly_dead.length ? ` (new: ${_list(v.newly_dead)})` : ''}. Weak: ${_list(v.weak)}. `
+        + `Masked: ${_list(v.masked)}.`)
+        .draw([...(old ? [_steps(old.hits, `Before (${when})`, _ORANGE)] : []), _steps(v.hits, 'Now', _BLUE)],
+          'channel', 'hits', { ..._CH_AXIS, yaxis: { rangemode: 'tozero' } });
+      const changed = v.changed.map(c => `${c.channel} (${c.before} → ${c.after})`);
+      _calibPlot(`${v.label}: mean charge`,
+        old ? `Changed by more than 10 %: ${changed.length ? changed.join(', ') : 'none'}`
+          : 'No earlier health check with the same settings to compare with.')
+        .draw([...(old ? [_steps(old.adc_mean, `Before (${when})`, _ORANGE)] : []), _steps(v.adc_mean, 'Now', _BLUE)],
+          'channel', 'ADC', _CH_AXIS);
+    }
+  },
+
   pulser_dac: r => _drawDac(r, 'Pulser DAC'),
   threshold_dac: r => _drawDac(r, 'Threshold DAC'),
 
@@ -340,3 +366,11 @@ function _erfc(x) {
 }
 
 _showCalibForm();
+
+// DAQ → Health check: start it with the default settings
+document.getElementById('health-btn').addEventListener('click', () => {
+  document.querySelector('nav a[data-page="calib"]').click();
+  _calibKind.value = 'health';
+  _showCalibForm();
+  _calibEl('start-btn').click();
+});

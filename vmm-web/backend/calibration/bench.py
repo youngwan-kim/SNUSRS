@@ -71,6 +71,34 @@ class HitCounter:
         return counts[chip.number] if counts is not None else np.zeros(N_CH, np.int64)
 
 
+class ChargeCounter(HitCounter):
+    """Hits, and sum and sum of squares of the ADC, per channel of every VMM."""
+
+    def __init__(self):
+        super().__init__()
+        self._sums: dict[str, np.ndarray] = {}      # [vmm, channel, (sum, sum of squares)]
+
+    def add(self, frame, ip: str):
+        super().add(frame, ip)
+        sums = self._sums.setdefault(ip, np.zeros((N_VMM * N_CH, 2)))
+        flat = (frame.vmm % N_VMM).astype(np.int64) * N_CH + frame.channel
+        adc = frame.adc.astype(float)
+        sums[:, 0] += np.bincount(flat, weights=adc, minlength=N_VMM * N_CH)
+        sums[:, 1] += np.bincount(flat, weights=adc * adc, minlength=N_VMM * N_CH)
+
+    def charge(self, chip: Chip) -> tuple[np.ndarray, np.ndarray]:
+        """Mean and RMS of the ADC per channel; NaN without hits."""
+        hits = self.of(chip).astype(float)
+        sums = self._sums.get(chip.fec["ip_fec"])
+        if sums is None:
+            return np.full(N_CH, np.nan), np.full(N_CH, np.nan)
+        part = sums[chip.number * N_CH:(chip.number + 1) * N_CH]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            mean = part[:, 0] / hits
+            rms = np.sqrt(np.maximum(part[:, 1] / hits - mean ** 2, 0))
+        return mean, rms
+
+
 class BcidOffsets:
     """
     BCID of one channel relative to a reference, for the latency calibrations.

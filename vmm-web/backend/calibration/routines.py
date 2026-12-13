@@ -6,14 +6,18 @@ frontend/js/calib_panel.js; changes are the register values that "Apply" would w
 configuration. The caller restores the hardware afterwards.
 """
 import asyncio
+import json
+import math
 import statistics
 from dataclasses import dataclass
 from typing import Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from calibration.bench import BcidOffsets, Bench, CalibrationError, Chip, HitCounter
+from calibration.bench import BcidOffsets, Bench, CalibrationError, ChargeCounter, Chip, HitCounter
 from calibration.fit import fit_scurve
+from core.events import events
+from core.settings import settings
 
 N_CH = 64
 PULSER, THRESHOLD = 64, 65                  # sm5_sm0: signal on the monitoring output
@@ -58,6 +62,13 @@ class ScurveParams(Params):
     threshold_dac: int = Field(0, ge=0, le=1023)            # 0: at the height of the pulse
     width: int = Field(60, ge=20, le=200)
     acq_ms: int = Field(1000, ge=50, le=100_000)
+
+
+class HealthParams(ChipParams):
+    acq_ms: int = Field(1000, ge=100, le=100_000)
+    pulser_dac: int = Field(0, ge=0, le=1023)               # 0: middle of the range for the gain
+    weak_fraction: float = Field(0.5, gt=0, lt=1)           # weak below this times the median
+    charge_change: float = Field(0.1, gt=0, le=1)           # changed above this relative change
 
 
 class LatencyParams(Params):
@@ -372,6 +383,93 @@ async def latency_tp(bench, params):
     return await _latency(bench, params, "tp_latency", FIRST_TP_LATENCY, TP_REFERENCE_BCID)
 
 
+# ── Health check ─────────────────────────────────────────────────────────────
+
+NOMINAL_PEDESTAL_MV = 170
+
+
+def _last_health() -> dict | None:
+    """The last saved health check, for the comparison."""
+    files = sorted((settings.data_dir / "calibration").glob("*_health.json"))
+    for path in reversed(files):
+        try:
+            return json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+async def health(bench: Bench, params: HealthParams):
+    """
+    Test pulses on every channel with a threshold half-way to the pulse, so every working channel
+    sees every pulse. Each channel is compared with the median of its VMM (dead, weak), and its mean
+    charge with the last health check made with the same settings (changed).
+    """
+    chips = bench.select(params.vmm)
+    used = {}
+    for chip in bench.chips:
+        chip.set("st", 0)
+        if chip not in chips:
+            chip.set("sm", 1)
+    for chip in chips:
+        _test_pulses(chip)
+        gain = _gain(chip)
+        pulser = params.pulser_dac or _centre_pulser_dac(chip)
+        height_mv = PULSE_SLOPE[gain] * pulser + PULSE_OFFSET[gain]
+        sdt = min(1023, max(0, round(((height_mv + NOMINAL_PEDESTAL_MV) / 2 - 25.182) / 0.801)))
+        chip.regs.update(sdp10=pulser, sdt=sdt)
+        used[chip.key] = {"gain": gain, "pulser_dac": pulser, "threshold_dac": sdt}
+    await bench.send_all()
+    bench.progress(0.2, "Test pulses on all channels")
+    counter = ChargeCounter()
+    seconds = await bench.acquire(counter, params.acq_ms / 1000)
+
+    last = _last_health()
+    earlier = {v["key"]: v for v in last["result"]["vmms"]} if last else {}
+    vmms, problems = [], []
+    for chip in chips:
+        hits = counter.of(chip)
+        mean, rms = counter.charge(chip)
+        masks = chip.get("sm")
+        active = [ch for ch in range(N_CH) if not masks[ch]]
+        median = float(statistics.median(hits[active])) if active else 0.0
+        dead = [ch for ch in active if hits[ch] == 0] if median else []
+        weak = [ch for ch in active if 0 < hits[ch] < params.weak_fraction * median]
+        before = earlier.get(chip.key)
+        comparable = before is not None and before.get("settings") == used[chip.key]
+        changed = []
+        if comparable:
+            for ch in active:
+                old, new = before["adc_mean"][ch], mean[ch]
+                if old and not math.isnan(new) and abs(new - old) > params.charge_change * old:
+                    changed.append({"channel": ch, "before": round(old, 1), "after": round(float(new), 1)})
+        newly_dead = [ch for ch in dead if comparable and before["hits"][ch] > 0]
+        vmms.append({
+            "label": chip.label, "key": chip.key, "settings": used[chip.key],
+            "hits": hits.tolist(), "median": median, "rate_hz": round(median / seconds, 1),
+            "adc_mean": [None if math.isnan(m) else round(float(m), 1) for m in mean],
+            "adc_rms": [None if math.isnan(r) else round(float(r), 1) for r in rms],
+            "masked": [ch for ch in range(N_CH) if masks[ch]],
+            "dead": dead, "weak": weak, "changed": changed, "newly_dead": newly_dead,
+            "previous": ({"time": last["time"], "hits": before["hits"], "adc_mean": before["adc_mean"]}
+                         if comparable else None),
+        })
+        if not median:
+            problems.append(f"{chip.label}: no test pulse hits")
+        elif dead or weak or changed:
+            problems.append(f"{chip.label}: " + ", ".join(
+                f"{len(x)} {name}" for x, name in ((dead, "dead"), (weak, "weak"), (changed, "changed charge")) if x))
+    if not any(v["median"] for v in vmms):
+        raise CalibrationError("No test pulse hits arrived. Check the links and the test pulse settings "
+                               "(TP_disable, tp_number).")
+    for problem in problems:
+        events.warning(f"Health check: {problem}")
+    if not problems:
+        events.info("Health check: all channels respond" + (" as last time" if earlier else ""))
+    return {"vmms": vmms, "acq_ms": params.acq_ms,
+            "compared_with": last["time"] if last and earlier else None}, []
+
+
 @dataclass(frozen=True)
 class Kind:
     title: str
@@ -389,4 +487,5 @@ KINDS = {
     "latency_tp": Kind("TP latency calibration", LatencyParams, latency_tp),
     "pulser_dac": Kind("Pulser DAC measurement", ChipParams, pulser_dac),
     "threshold_dac": Kind("Threshold DAC measurement", ChipParams, threshold_dac),
+    "health": Kind("Health check", HealthParams, health),
 }

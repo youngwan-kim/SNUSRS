@@ -105,3 +105,26 @@ def test_channel_endpoint(client, config, sim):
         ch = client.get("/api/acq/channel", params={"fec": 2, "vmm": 0, "channel": n}).json()
         assert ch["hits"] == occupancy[n] == sum(ch["adc"]) == sum(ch["tdc"]) == sum(ch["bcid"])
     assert client.get("/api/acq/channel", params={"fec": 2, "vmm": 0, "channel": 64}).status_code == 422
+
+
+def test_rate_per_vmm(frames, monkeypatch):
+    import acquisition.monitor
+    hist = Histograms()
+    clock = [1000.2]
+    monkeypatch.setattr(acquisition.monitor.time, "time", lambda: clock[0])
+    decoded = [decode_frame(data) for data in frames]
+    for f in decoded[:100]:
+        hist.add(f)
+    clock[0] = 1002.5                       # nothing in second 1001
+    for f in decoded[100:]:
+        hist.add(f)
+    clock[0] = 1003.1
+    rates = hist.rate_per_vmm()
+    assert rates["t"] == [1000, 1001, 1002]
+    first = {k: sum(int(sum(f.vmm == int(k.split(".")[1]))) for f in decoded[:100]) for k in ("2.0", "2.2")}
+    assert {k: v[0] for k, v in rates["hz"].items()} == first
+    assert {k: v[1] for k, v in rates["hz"].items()} == {"2.0": 0, "2.2": 0}
+    assert sum(rates["hz"]["2.0"]) == 150982 and sum(rates["hz"]["2.2"]) == 141890
+    hist.freeze()
+    clock[0] = 1010.0
+    assert hist.rate_per_vmm()["t"] == [1000, 1001, 1002, 1003]     # ends when data taking ended
