@@ -54,7 +54,37 @@ Files of a run:
 
 `run.json` also holds the firmware versions and hybrid IDs known at the start, and `housekeeping.csv` the VMM temperatures read during the run.
 
-Continue with `convertFile` as in step 6 above.
+Continue with `convertFile` as in step 6 above, or let the server do it (next section).
+
+## convertFile after each subrun
+
+Under *DAQ → Processing (convertFile)*, switch on *Run convertFile on each subrun file* and give the arguments, for example
+
+```
+-f {file} -geo /home/daq/geos/GEMTest.json -save [[1],[0,1],[1]] -bc 44.4444
+```
+
+`{file}` is the subrun file; `{name}`, `{folder}`, `{run}` and `{subrun}` are also filled in. The files are converted one at a time, at low priority, in the folder of the file, so give `-geo` and `-cal` with full paths. The output of each conversion goes to `<file>.convert.log` next to it; a failure appears as a warning in the log but does not stop the run. **Convert run** on the Run history tab converts a finished run again with the present arguments.
+
+The program itself is set on the DAQ PC only: `SNUSRS_CONVERT`, else `convertFile` on the PATH or in `~/vmm-sdat/build`.
+
+## Status feeds
+
+For terminals, Grafana or slow control; readable by everybody, like the interface (*Help → Status feeds*):
+
+| Address | Content |
+|---|---|
+| `/api/feed` | JSON: state, run and subrun, hit rate, hits, lost frames, file size, write rate, free disk, alarms, temperatures, frames per FEC |
+| `/api/feed.txt` | The same in one line: `watch -n 2 curl -s http://<DAQ PC>:8080/api/feed.txt` |
+| `/api/metrics` | Prometheus format (`snusrs_hit_rate_hz`, `snusrs_run_number`, …), for a Prometheus scrape and Grafana |
+
+## Command log
+
+Every command sent to a FEC and every reply is logged in hex, with the time in milliseconds, in `~/snusrs_data/commands/commands_<date>.log`, one file per day. *View → Command log* shows the newest 1000. Timeouts and send errors are marked `!!`.
+
+## Sleep
+
+While a run, a calibration or acquisition is on, the server keeps the PC from going to sleep (`caffeinate` on macOS, `systemd-inhibit` on Linux, the system call on Windows). The status line says *PC kept awake*. If that is not possible, a warning says so; switch off sleep in the system settings then. Screen locking is not affected.
 
 ## Housekeeping and alarms
 
@@ -88,6 +118,9 @@ Everybody who reaches port 8080 can watch. Commands need control, which one wind
 | `SNUSRS_HOST`, `SNUSRS_PORT` | `0.0.0.0`, `8080` | Web server address. `127.0.0.1`: DAQ PC only |
 | `SNUSRS_REPLY_TIMEOUT` | `3.0` | Seconds to wait for a FEC reply |
 | `SNUSRS_CLOCK_SOURCE` | `2` | `2`: ESS firmware (44.4 MHz), `3`: RD51 firmware (40 MHz) |
+| `SNUSRS_CONVERT` | `convertFile` on the PATH, else `~/vmm-sdat/build/convertFile` | Program for the conversion after each subrun |
+| `SNUSRS_COMMAND_LOG` | `1` | `0`: no command log |
+| `SNUSRS_KEEP_AWAKE` | `1` | `0`: let the PC sleep during runs |
 
 ## Calibration
 

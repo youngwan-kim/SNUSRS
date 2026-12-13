@@ -19,6 +19,7 @@ from core.events import events
 from core.settings import settings
 from core.state import DaqError, daq
 from run import store
+from run.processing import processor
 from run.recorder import RecorderError, RecorderFactory
 
 log = logging.getLogger(__name__)
@@ -261,6 +262,8 @@ class RunController:
                       "lost_frames": after["lost_frames"] - before["lost_frames"]}
             self._info["subruns"].append(result)
             self._save()
+            if not recorder.error and path.exists():
+                processor.after_subrun(path, run, number)
             events.info(f"Subrun {number} finished: {result['hits']} hits, {result['bytes']} bytes, "
                         f"{result['lost_frames']} lost frames")
             if result["dropped"]:

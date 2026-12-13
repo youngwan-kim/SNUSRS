@@ -20,6 +20,10 @@ def _int(name: str, default: int) -> int:
     return int(os.environ.get(name, default))
 
 
+def _flag(name: str, default: bool) -> bool:
+    return os.environ.get(name, "1" if default else "0").lower() not in ("0", "no", "off", "false", "")
+
+
 @dataclass
 class Settings:
     config_dir: Path = field(default_factory=_find_config_dir)
@@ -39,6 +43,13 @@ class Settings:
     reply_timeout: float = field(
         default_factory=lambda: float(os.environ.get("SNUSRS_REPLY_TIMEOUT", "3.0")))
     # 2 = SRS with ESS firmware (44.4 MHz), 3 = SRS with RD51 firmware (40 MHz)
+    # Raw log of FEC commands and replies in <data folder>/commands
+    command_log: bool = field(default_factory=lambda: _flag("SNUSRS_COMMAND_LOG", True))
+    # Keep the PC from sleeping while a run, a calibration or acquisition is on
+    keep_awake: bool = field(default_factory=lambda: _flag("SNUSRS_KEEP_AWAKE", True))
+    # vmm-sdat convertFile, run on each subrun file when enabled under Run → Processing.
+    # Set by the DAQ PC only, never through the interface.
+    convert_program: str = field(default_factory=lambda: os.environ.get("SNUSRS_CONVERT", ""))
     clock_source: int = field(default_factory=lambda: _int("SNUSRS_CLOCK_SOURCE", 2))
 
 

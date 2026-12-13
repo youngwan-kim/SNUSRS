@@ -1,18 +1,19 @@
 # SNUSRS DAQ: status and plan
 
-As of 2026-12-12.
+As of 2026-12-13.
 
 ## Summary
 
-SNUSRS now has a BabyMIND-style DAQ program for VMM3a/SRS: run control with subruns, server-side recording, live monitoring, access control and the vmmsc calibrations. Phases 1–3 are done and tested against a simulated FEC (76 automated tests). None of it has run on real hardware yet, so the next step is a check on the DAQ PC, then a choice among the extra features below.
+SNUSRS now has a BabyMIND-style DAQ program for VMM3a/SRS: run control with subruns, server-side recording, live monitoring, access control and the vmmsc calibrations. Phases 1–3 are done and tested against a simulated FEC (94 automated tests as of 2026-12-13). None of it has run on real hardware yet, so the next step is a check on the DAQ PC, then a choice among the extra features below.
 
-Housekeeping and alarms (features 1 and 2) followed on 2026-12-13. All work is in local commits on the `daq-gui` branch of SNUSRS. Nothing has been pushed.
+Housekeeping and alarms (features 1 and 2) followed on 2026-12-13, then the rate feed, keep awake, command log and automatic convertFile (3, 4, 8, 12). All work is in local commits on the `daq-gui` branch of SNUSRS. Nothing has been pushed.
 
 ## Work done
 
 | Commit | Phase | What it added |
 | --- | --- | --- |
-| (this commit) | 4 | Housekeeping and alarms on the Live monitor tab: FEC and hybrid firmware, hybrid IDs, temperatures with history, frames and lost frames per FEC; latching alarms that block Start Run and can stop a run; `housekeeping.csv` and hardware info per run. The FEC status and Temperature tabs were removed |
+| (this commit) | 4 | Status feeds (`/api/feed`, `/api/feed.txt`, Prometheus `/api/metrics`), PC kept awake while taking data, raw command log (file per day, View → Command log), convertFile after each subrun and Convert run in the history |
+| fec52a8 | 4 | Housekeeping and alarms on the Live monitor tab: FEC and hybrid firmware, hybrid IDs, temperatures with history, frames and lost frames per FEC; latching alarms that block Start Run and can stop a run; `housekeeping.csv` and hardware info per run. The FEC status and Temperature tabs were removed |
 | 4c8c702 | 3 | Calibration page says so when the running server is older than the page |
 | dbdfb6e | 3 | Calibrations: pedestal, threshold (measure, calibrate in mV, trim noisy channels), S-curve, reset and TP latency, pulser and threshold DAC. Work on a copy of the configuration, Apply to keep the result, results saved as JSON. Simulator models chips with known true values |
 | 295e4e6 | 2 | Run tab (run/subrun sequence, Start Run, Stop Run, Message Acknowledged), recording with dumpcap, tcpdump or a built-in writer, run history, one controller at a time with a password for other computers, expert switch, desktop window (`desktop.py`) |
@@ -59,7 +60,8 @@ Everything so far was tested against the simulator only. On one hybrid, compare 
 - [ ] Temperature: same reading as vmmsc
 - [ ] Configure: the chips behave as with the same file loaded in vmmsc
 - [ ] Short run: files are written; the recorder used is dumpcap or tcpdump, not built-in
-- [ ] `convertFile` reads a subrun file
+- [ ] `convertFile` reads a subrun file, also when started by the server after a subrun (DAQ → Processing)
+- [ ] Keep awake works on the DAQ PC (status line says *PC kept awake* during a run, no warning)
 - [ ] Pedestal on one VMM: values near 170 mV, like vmmsc
 - [ ] S-curve on one VMM: edges fitted, 50 % points close to vmmsc's
 - [ ] Latency calibrations find the values the setup already uses
@@ -77,22 +79,22 @@ The run control of BabyMIND is already covered. These are the remaining BabyMIND
 | --- | --- | --- | --- | --- | --- |
 | 1 | Housekeeping and alarms (done) | ClientGUI monitoring panel | Read VMM temperatures automatically during runs, keep a history, raise the error lock on limits (temperature, lost frames rising, no data for 30 s), optionally stop the run | Medium | High |
 | 2 | FEC status panel (done, in the Live monitor tab) | ClientGUI error counters, AllFirmware | Per FEC and hybrid: link state, firmware version, lost frames, overflow flags, updated during runs; firmware version written to `run.json` | Medium | High |
-| 3 | Rate feed for other programs | RateMonitor.exe, Tera Term | A plain feed (JSON or one text line per second) of run, rate, file size, for SSH, Grafana or slow control | Small | Medium |
-| 4 | Keep the DAQ PC awake | DAQ_KeepAwake | Block sleep while a run is active (`systemd-inhibit` on Linux, `caffeinate` on macOS) | Small | Medium |
+| 3 | Rate feed for other programs (done) | RateMonitor.exe, Tera Term | A plain feed (JSON or one text line per second) of run, rate, file size, for SSH, Grafana or slow control | Small | Medium |
+| 4 | Keep the DAQ PC awake (done) | DAQ_KeepAwake | Block sleep while a run is active (`systemd-inhibit` on Linux, `caffeinate` on macOS) | Small | Medium |
 | 5 | One-click start | Start_BabyMIND_DAQ.cmd | Desktop shortcut on the DAQ PC, optional systemd service so the server starts at boot | Small | Medium |
 | 6 | Trigger and spill handling | MCB, SYNC, Start/Stop Trigger | Count triggers per subrun, start a subrun on the first trigger, record spill numbers. Only with an external trigger or spill signal | Medium | Depends on setup |
 | 7 | Run information inside the files | SetRunProperties | Run number, type and comment as a comment in each pcapng file | Small | Low |
-| 8 | Command log | DAQ server logger | Raw log of every command and FEC reply with timestamps, for debugging hardware faults | Small | Medium |
+| 8 | Command log (done) | DAQ server logger | Raw log of every command and FEC reply with timestamps, for debugging hardware faults | Small | Medium |
 | 9 | Per-channel views | UNIGE FrontEnd board tabs | Click a channel to see its charge and time spectra | Medium | Medium |
 | 10 | Reference histograms | UNIGE FrontEnd | Save a good histogram set and overlay it on the live one | Medium | Medium |
 | 11 | Online clustering | Phase 4 plan | Clusters per event in the live monitor (the vmmsc menu entry does nothing today) | Large | Depends on use |
-| 12 | Automatic convertFile | Phase 4 plan | Run `convertFile` on each subrun file after it closes | Small | Medium |
+| 12 | Automatic convertFile (done) | Phase 4 plan | Run `convertFile` on each subrun file after it closes | Small | Medium |
 
 ## Recommended order
 
 1. Hardware check on the DAQ PC. It may change what needs fixing before anything new.
 2. ~~Housekeeping and alarms (1) and the FEC status panel (2)~~: done.
-3. Small additions in one go: keep awake (4), rate feed (3), command log (8), one-click start (5), automatic convertFile (12).
+3. ~~Small additions: keep awake (4), rate feed (3), command log (8), automatic convertFile (12)~~: done. One-click start (5) is left; it needs the DAQ PC's operating system.
 4. Trigger and spill handling (6), if the setup has a trigger or spill signal.
 5. Per-channel views (9) and reference histograms (10), after the first real runs show what people look at.
 6. Online clustering (11), if wanted.

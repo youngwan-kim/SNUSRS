@@ -111,6 +111,17 @@ function renderRun(state, enable) {
     + (run.subrun_length_s ? ` / ${formatDuration(run.subrun_length_s)}` : ''));
   show('run-file', run.file_bytes == null ? '—' : formatBytes(run.file_bytes));
   show('run-recorder', run.recorder ?? '—');
+  const p = state.processing;
+  const short = file => file.match(/Run_0*(\d+)_SubRun_0*(\d+)/)?.slice(1).join('.') ?? file;    // run.subrun
+  const recent = p?.last && Date.now() / 1000 - p.last.time < 3600;
+  show('run-convert', !p ? '—' : p.current ? `converting ${short(p.current)}` + (p.waiting ? ` (+${p.waiting})` : '')
+    : recent ? (p.last.ok ? `${short(p.last.file)} done, ${Math.round(p.last.seconds)} s` : `${short(p.last.file)} failed`)
+    : p.enabled ? (p.program ? 'after each subrun' : 'not found') : 'off');
+  document.getElementById('run-convert').title = !p ? '' : p.current ? `${p.current}, ${p.waiting} more waiting`
+    : recent ? `${p.last.file}: ${p.last.ok ? 'converted' : p.last.message}` : p.program ?? `${p.wanted} not found`;
+  document.getElementById('run-convert').classList.toggle('error', !!p && (p.enabled && !p.program
+    || !p.current && !!p.last && !p.last.ok && Date.now() / 1000 - p.last.time < 3600));
+  _enableConvert(state);
 
   const bar = document.getElementById('run-progress');
   if (run.active && run.state === 'taking data' && !run.subrun_length_s) bar.removeAttribute('value');
@@ -118,6 +129,25 @@ function renderRun(state, enable) {
 }
 
 // ── History ──────────────────────────────────────────────────────────────────
+
+let _selectedRun = null;
+
+// Convert run: the selected run, finished, with convertFile found on the DAQ PC
+function _enableConvert(state = App.state) {
+  const btn = document.getElementById('runs-convert-btn');
+  const running = state?.run.active && state.run.run === _selectedRun;
+  btn.disabled = !hasControl() || _selectedRun == null || running || !state?.processing?.program;
+  btn.title = !state?.processing?.program ? 'convertFile was not found on the DAQ PC'
+    : running ? 'The files of a running run are converted as they are closed (if switched on)'
+    : 'Run convertFile on every file of the selected run, with the arguments under DAQ → Processing';
+}
+
+document.getElementById('runs-convert-btn').addEventListener('click', async () => {
+  try {
+    const r = await apiPost(`/api/processing/run/${_selectedRun}`);
+    toast(`Run ${_selectedRun}: ${r.files} file(s) queued for convertFile`);
+  } catch (e) { toast('Not converted: ' + e.message, 'err'); }
+});
 
 async function loadRuns() {
   let runs;
@@ -135,10 +165,13 @@ async function loadRuns() {
       formatBytes(sum('bytes')), info.status, info.comment || ''];
     row.append(...cells.map(text => Object.assign(document.createElement('td'), { textContent: text })));
     row.classList.add('status-' + info.status);
+    if (info.run === _selectedRun) row.classList.add('selected');
     row.addEventListener('click', () => {
       body.querySelectorAll('.selected').forEach(r => r.classList.remove('selected'));
       row.classList.add('selected');
+      _selectedRun = info.run;
       _showRun(info);
+      _enableConvert();
     });
     return row;
   }));

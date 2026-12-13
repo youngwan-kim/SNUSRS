@@ -90,6 +90,7 @@ function renderState(state) {
   renderRun(state, enable);
   renderCalibState(state, enable);
   renderHousekeeping(state, enable);
+  renderTools(state, enable);
   renderHybridArea();
   renderControl(state);
 }

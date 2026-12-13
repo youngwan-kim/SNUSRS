@@ -38,6 +38,7 @@
       <hr>
       <button data-click="alarm-ack-btn">Acknowledge alarms</button>
       <button data-click="alarm-settings-btn">Alarm settings…</button>
+      <button data-click="proc-settings-btn">Processing (convertFile)…</button>
       <hr>
       <button data-click="control-btn">Take or release control…</button>
     </div>
@@ -52,6 +53,8 @@
       <button data-page="calib">Calibration</button>
       <button data-page="runs">Run history</button>
       <hr>
+      <button data-click="cmdlog-btn">Command log…</button>
+      <hr>
       <button data-click="mon-reset-btn">Reset histograms</button>
       <button data-click="log-clear-btn">Clear log</button>
     </div>
@@ -60,6 +63,7 @@
     <button>Help</button>
     <div class="menu-items">
       <button data-click="help-btn">How to take data</button>
+      <button data-click="feeds-btn">Status feeds</button>
     </div>
   </div>
 </div>
@@ -172,6 +176,7 @@
               <dt>Time</dt><dd id="run-time">—</dd>
               <dt>File size</dt><dd id="run-file">—</dd>
               <dt>Recorder</dt><dd id="run-recorder">—</dd>
+              <dt>convertFile</dt><dd id="run-convert">—</dd>
             </dl>
           </div>
           <progress id="run-progress" value="0"></progress>
@@ -186,6 +191,7 @@
     <!-- ── Run history page ────────────────────────────────────── -->
     <div class="page" id="page-runs">
       <div class="toolbar"><button id="runs-reload-btn">Reload</button>
+        <button id="runs-convert-btn" disabled title="Run convertFile on every file of the selected run">Convert run</button>
         <span class="note">Click a run to see its files.</span></div>
       <div class="table-wrap">
         <table class="list">
@@ -360,6 +366,7 @@
 <footer id="status-line">
   <span id="conn-status" class="status-pill idle">connecting</span>
   <span id="status-config">No configuration</span>
+  <span id="status-awake"></span>
 </footer>
 
 <dialog id="help-dialog">
@@ -377,6 +384,8 @@
   <p>During runs the server checks the links, the VMM temperatures and the data. A problem raises an alarm,
      which stays until somebody acknowledges it. No run can start while an error alarm is not acknowledged.
      The limits are under DAQ → Alarm settings.</p>
+  <p>While data is taken the PC is kept from going to sleep. If DAQ → Processing is switched on,
+     <code>convertFile</code> runs on each subrun file after it is closed.</p>
   <p>Closing this window does not stop a run. Rest the mouse on a register name to see what it does.</p>
   <form method="dialog"><button autofocus>Close</button></form>
 </dialog>
@@ -430,6 +439,55 @@
   </form>
 </dialog>
 
+<dialog id="proc-dialog">
+  <h2>Processing after each subrun</h2>
+  <form method="dialog" id="proc-form">
+    <label class="check"><input type="checkbox" id="proc-enabled"> Run convertFile on each subrun file when it is closed</label>
+    <div class="form-grid">
+      <label>Program</label><span id="proc-program"></span>
+      <label for="proc-args">Arguments</label><input type="text" id="proc-args" spellcheck="false" required>
+    </div>
+    <p class="note">Placeholders: <code>{file}</code> the pcapng file, <code>{name}</code> its name without
+      extension, <code>{folder}</code> its folder, <code>{run}</code>, <code>{subrun}</code>.
+      convertFile runs in the folder of the file, one file at a time, at low priority. Give the
+      <code>-geo</code> and <code>-cal</code> files with full paths. The output of each file goes to
+      <code>&lt;name&gt;.convert.log</code> next to it.</p>
+    <p class="note">The program is set on the DAQ PC with <code>SNUSRS_CONVERT</code>; without it,
+      <code>convertFile</code> on the PATH or in <code>~/vmm-sdat/build</code> is used.</p>
+    <div class="dialog-buttons">
+      <button value="ok" class="primary" id="proc-save">Save</button>
+      <button value="cancel" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="cmdlog-dialog">
+  <h2>Command log</h2>
+  <p class="note">Every command sent to a FEC and every reply, newest at the bottom. All of them are also
+    written to <code id="cmdlog-folder"></code>.</p>
+  <pre id="cmdlog-text"></pre>
+  <div class="dialog-buttons">
+    <label class="check"><input type="checkbox" id="cmdlog-follow" checked> Follow</label>
+    <button id="cmdlog-save">Save…</button>
+    <form method="dialog"><button>Close</button></form>
+  </div>
+</dialog>
+
+<dialog id="feeds-dialog">
+  <h2>Status feeds</h2>
+  <p>Programs and terminals can follow the DAQ without the interface. Anyone on the network can read them.</p>
+  <table class="list feeds">
+    <tr><td><a id="feed-json" target="_blank"></a></td><td>JSON: state, run, rates, alarms, temperatures</td></tr>
+    <tr><td><a id="feed-txt" target="_blank"></a></td><td>One line of text</td></tr>
+    <tr><td><a id="feed-metrics" target="_blank"></a></td><td>Prometheus format, for Grafana</td></tr>
+  </table>
+  <p>In a terminal: <code id="feed-watch"></code></p>
+  <form method="dialog"><button autofocus>Close</button></form>
+</dialog>
+
+<button id="proc-settings-btn" hidden></button>
+<button id="cmdlog-btn" hidden></button>
+<button id="feeds-btn" hidden></button>
 <button id="server-stop-btn" hidden></button>
 <div id="toast"></div>
 
@@ -443,6 +501,7 @@
 <script src="/static/js/monitor.js"></script>
 <script src="/static/js/hk_panel.js"></script>
 <script src="/static/js/calib_panel.js"></script>
+<script src="/static/js/tools_panel.js"></script>
 <script src="/static/js/run_panel.js"></script>
 </body>
 </html>
