@@ -18,29 +18,39 @@ from api.routes_calib import router as calib_router
 from api.routes_config import router as config_router
 from api.routes_control import router as control_router
 from api.routes_fec import router as fec_router
+from api.routes_feed import router as feed_router
 from api.routes_housekeeping import router as housekeeping_router
+from api.routes_processing import router as processing_router
 from api.routes_run import router as run_router
 from api.routes_state import router as state_router
 from calibration.controller import calibration
 from core.auth import AccessDenied
+from core.command_log import command_log
 from core.housekeeping import housekeeping
-from core.state import DaqError
+from core.keep_awake import keep_awake
+from core.state import DaqError, daq
 from run.controller import run
+from run.processing import processor
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     run.recover()
     housekeeping.start()
+    processor.start()
+    keep_awake.start(lambda: run.active or calibration.active or daq.acq_running)
     yield
     await housekeeping.stop()
     await calibration.shutdown()
     await run.shutdown()
+    await keep_awake.stop()
+    await processor.stop()
+    command_log.close()
 
 
 app = FastAPI(title="SNUSRS DAQ Control", lifespan=lifespan)
 for router in (state_router, config_router, fec_router, acq_router, run_router, control_router,
-               calib_router, housekeeping_router):
+               calib_router, housekeeping_router, processing_router, feed_router):
     app.include_router(router)
 
 

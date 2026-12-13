@@ -9,7 +9,8 @@ WEB = Path(__file__).resolve().parents[1]
 # Own ports, so that the tests can run next to a server or simulator
 PORT_OFFSET, DATA_PORT = 20000, 26006
 os.environ.update(SNUSRS_PORT_OFFSET=str(PORT_OFFSET), SNUSRS_DATA_PORT=str(DATA_PORT),
-                  SNUSRS_REPLY_PORT="26107", SNUSRS_REPLY_TIMEOUT="0.3", SNUSRS_RECORDER="auto")
+                  SNUSRS_REPLY_PORT="26107", SNUSRS_REPLY_TIMEOUT="0.3", SNUSRS_RECORDER="auto",
+                  SNUSRS_KEEP_AWAKE="0", SNUSRS_CONVERT="")
 sys.path[:0] = [str(WEB / "backend"), str(WEB), str(WEB.parent / "Scripts")]
 
 # 200-packet sample shipped with vmmsc, expected next to SNUSRS
@@ -56,8 +57,11 @@ def app(request, tmp_path, monkeypatch):
         request.getfixturevalue("sim")
     import calibration.controller
     import core.auth
+    import core.command_log
     import core.housekeeping
+    import core.keep_awake
     import main
+    import run.processing
     import run.controller
     from acquisition.monitor import get_monitor
     from core.settings import settings
@@ -71,6 +75,10 @@ def app(request, tmp_path, monkeypatch):
     core.auth.access.__init__()
     calibration.controller.calibration.__init__()
     core.housekeeping.housekeeping.__init__()
+    core.keep_awake.keep_awake.__init__()
+    core.command_log.command_log.close()
+    core.command_log.command_log.__init__()
+    run.processing.processor.__init__()
     monkeypatch.setattr(core.housekeeping, "TICK_S", 0.05)
     monkeypatch.setattr(core.housekeeping, "RETRY_S", 0.1)
     yield main.app

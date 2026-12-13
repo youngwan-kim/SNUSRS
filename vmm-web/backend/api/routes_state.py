@@ -5,17 +5,22 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from calibration.controller import calibration
 from core.auth import access
+from core.command_log import command_log
 from core.events import events
 from core.housekeeping import housekeeping
+from core.keep_awake import keep_awake
+from core.settings import settings
 from core.state import daq
 from run.controller import run
+from run.processing import processor
 
 router = APIRouter(prefix="/api", tags=["state"])
 
 
 def public_state() -> dict:
     return {**daq.public(), "run": run.public(), "calib": calibration.public(),
-            "housekeeping": housekeeping.public(),
+            "housekeeping": housekeeping.public(), "processing": processor.public(),
+            "keep_awake": keep_awake.public(), "data_dir": str(settings.data_dir),
             "control": access.public()}
 
 
@@ -27,6 +32,12 @@ async def get_state():
 @router.get("/log")
 def get_log(since: int = 0):
     return events.since(since)
+
+
+@router.get("/commands")
+def get_commands(since: int = 0):
+    """Raw FEC commands and replies, the newest 1000."""
+    return command_log.since(since)
 
 
 @router.websocket("/ws")

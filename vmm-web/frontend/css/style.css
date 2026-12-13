@@ -448,3 +448,24 @@ li.alarm-done { opacity: .65; font-weight: normal; }
 #alarm-dialog .form-grid { grid-template-columns: 12rem 1fr; }
 #alarm-dialog .form-grid input[type=number] { width: 5.5rem; }
 @media (max-width: 1100px) { .hk-top { grid-template-columns: 1fr; } }
+
+/* ── Processing, command log, feeds ─── */
+dd.error, #proc-program.error, #status-awake.error { color: var(--err); font-weight: bold; }
+#status-awake { margin-left: auto; color: var(--text-dim); }
+#proc-dialog { width: 40rem; }
+#proc-dialog .form-grid { grid-template-columns: 6rem 1fr; margin-top: .5rem; }
+#proc-args { width: 100%; font-family: var(--mono); }
+#proc-program { font-family: var(--mono); word-break: break-all; }
+#cmdlog-dialog { width: min(72rem, 95vw); }
+#cmdlog-text {
+  height: 60vh; overflow: auto; background: #fff; border: 1px solid #888; padding: .3rem .4rem;
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.4; white-space: pre;
+}
+#cmdlog-dialog .dialog-buttons { display: flex; gap: .5rem; align-items: center; justify-content: flex-end; }
+#cmdlog-dialog .dialog-buttons .check { margin-right: auto; }
+#cmdlog-dialog .dialog-buttons form { display: inline; }
+#feeds-dialog { width: 40rem; }
+#feeds-dialog table { margin-bottom: .6rem; }
+#feeds-dialog td { padding: .15rem .5rem .15rem 0; }
+#feeds-dialog form { text-align: right; }
+dialog code, #feeds-dialog code { font-family: var(--mono); font-size: 11.5px; }
