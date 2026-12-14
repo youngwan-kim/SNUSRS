@@ -5,7 +5,6 @@ Short status feeds for programs and terminals, open to everybody like the interf
     /api/feed.txt    one line, for  watch -n 2 curl -s http://daq-pc:8000/api/feed.txt
     /api/metrics     Prometheus text format, for Grafana
 """
-import shutil
 import time
 
 from fastapi import APIRouter
@@ -13,22 +12,11 @@ from fastapi.responses import PlainTextResponse
 
 from calibration.controller import calibration
 from core.housekeeping import housekeeping
-from core.settings import settings
 from core.state import daq
 from run.controller import run
 
 # The handlers are async, so they read the state in the event loop that changes it
 router = APIRouter(prefix="/api", tags=["feed"])
-
-
-def _disk_free() -> int | None:
-    path = settings.data_dir
-    while not path.exists() and path != path.parent:
-        path = path.parent
-    try:
-        return shutil.disk_usage(path).free
-    except OSError:
-        return None
 
 
 def feed() -> dict:
@@ -60,7 +48,8 @@ def feed() -> dict:
         "lost_frames": stats.get("lost_frames", 0),
         "file_bytes": r["file_bytes"],
         "write_rate_bytes_s": r["write_rate"],
-        "disk_free_bytes": _disk_free(),
+        "disk_free_bytes": r["disk_free"],
+        "time_left_s": round(r["time_left_s"]) if r["time_left_s"] is not None else None,
         "errors": sum(a["level"] == "error" for a in alarms),
         "warnings": sum(a["level"] == "warning" for a in alarms),
         "max_temperature_c": max(temps.values(), default=None),
@@ -88,7 +77,10 @@ async def get_feed_text():
                   f"time={f['elapsed_s'] or 0:.0f}s", f"file={size(f['file_bytes'])}",
                   f"write={size(f['write_rate_bytes_s'])}/s"]
     parts += [f"rate={f['hit_rate_hz']:g}Hz", f"hits={f['hits']}", f"lost={f['lost_frames']}",
-              f"disk_free={size(f['disk_free_bytes'])}", f"alarms={f['errors']}E/{f['warnings']}W"]
+              f"disk_free={size(f['disk_free_bytes'])}"]
+    if f["time_left_s"] is not None:
+        parts.append(f"disk_full_in={f['time_left_s'] / 3600:.1f}h")
+    parts += [f"alarms={f['errors']}E/{f['warnings']}W"]
     if f["max_temperature_c"] is not None:
         parts.append(f"tmax={f['max_temperature_c']:g}C")
     return " ".join(parts) + "\n"
@@ -125,6 +117,8 @@ async def get_metrics():
     metric("write_rate_bytes", "gauge", "Bytes per second written to the subrun file",
            [({}, f["write_rate_bytes_s"] if f["run"] is not None else None)])
     metric("disk_free_bytes", "gauge", "Free space in the data folder", [({}, f["disk_free_bytes"])])
+    metric("disk_time_left_seconds", "gauge", "Time until the disk is full at the present write rate",
+           [({}, f["time_left_s"])])
     metric("alarms", "gauge", "Alarms not cleared or not acknowledged",
            [({"level": "error"}, f["errors"]), ({"level": "warning"}, f["warnings"])])
     metric("vmm_temperature_celsius", "gauge", "Last VMM temperature reading",

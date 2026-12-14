@@ -1,18 +1,19 @@
 # SNUSRS DAQ: status and plan
 
-As of 2026-12-13.
+As of 2026-12-14.
 
 ## Summary
 
-SNUSRS now has a BabyMIND-style DAQ program for VMM3a/SRS: run control with subruns, server-side recording, live monitoring, access control and the vmmsc calibrations. Phases 1–3 are done and tested against a simulated FEC (117 automated tests as of 2026-12-13). None of it has run on real hardware yet, so the next step is a check on the DAQ PC, then a choice among the extra features below.
+SNUSRS now has a BabyMIND-style DAQ program for VMM3a/SRS: run control with subruns, server-side recording, live monitoring, access control and the vmmsc calibrations. Phases 1–3 are done and tested against a simulated FEC (126 automated tests as of 2026-12-14). None of it has run on real hardware yet, so the next step is a check on the DAQ PC, then a choice among the extra features below.
 
-Housekeeping and alarms (features 1 and 2) followed on 2026-12-13, then the rate feed, keep awake, command log and automatic convertFile (3, 4, 8, 12), per-channel views (9), and from a second list: noisy and dead channel finder (14), rate per VMM (16), health check (22), strip hit map (17), notifications (18). All work is in local commits on the `daq-gui` branch of SNUSRS. Nothing has been pushed.
+Housekeeping and alarms (features 1 and 2) followed on 2026-12-13, then the rate feed, keep awake, command log and automatic convertFile (3, 4, 8, 12), per-channel views (9), and from a second list: noisy and dead channel finder (14), rate per VMM (16), health check (22), strip hit map (17), notifications (18). On 2026-12-14: histograms saved with each subrun (13), reference histograms (10), configuration history and diff (21), time until the disk is full (24). All work is in local commits on the `daq-gui` branch of SNUSRS. Nothing has been pushed.
 
 ## Work done
 
 | Commit | Phase | What it added |
 | --- | --- | --- |
-| (this commit) | 4 | Notifications of errors (and optionally warnings, run ends) by chat webhook, Telegram or email |
+| (this commit) | 4 | Histograms saved with each subrun and shown again in the Live monitor (whole run or one subrun); reference histograms with overlay and a comparison per VMM; history of every configuration sent, with a register diff of any two and restore; disk free and time until full, with a warning |
+| 404e7ba | 4 | Notifications of errors (and optionally warnings, run ends) by chat webhook, Telegram or email |
 | 624ea72 | 4 | Hits per detector strip and plane on the Live monitor, with the map written like convertFile's -vmm/-axis |
 | 04d10e4 | 4 | Noisy and dead channel finder with one-click masking, hit rate per VMM over time, health check with test pulses compared with the last one (DAQ → Health check) |
 | fc890ca | 4 | Channel panel on the Live monitor: charge, TDC and BCID spectra of one channel, chosen by clicking a heatmap. Histograms are now kept per channel and counted in batches (22 M hits/s on the Mac, was 15) |
@@ -74,6 +75,8 @@ Everything so far was tested against the simulator only. On one hybrid, compare 
 - [ ] Firmware versions and hybrid IDs match what vmmsc prints at its link check
 - [ ] A FEC sends frames while no hits arrive (decides whether the No data alarm suits quiet runs)
 - [ ] Temperature reads during a run do not disturb the data
+- [ ] Saving histograms after a subrun takes well under a second with all FECs (about 11 MB per FEC before compression)
+- [ ] After the first good run: make it the reference (Live monitor → Reference)
 
 If something differs, note the vmmsc value and ours; the register packing and the simulator's chip model are the first suspects.
 
@@ -92,7 +95,7 @@ The run control of BabyMIND is already covered. These are the remaining BabyMIND
 | 7 | Run information inside the files | SetRunProperties | Run number, type and comment as a comment in each pcapng file | Small | Low |
 | 8 | Command log (done) | DAQ server logger | Raw log of every command and FEC reply with timestamps, for debugging hardware faults | Small | Medium |
 | 9 | Per-channel views (done) | UNIGE FrontEnd board tabs | Click a channel to see its charge and time spectra | Medium | Medium |
-| 10 | Reference histograms | UNIGE FrontEnd | Save a good histogram set and overlay it on the live one | Medium | Medium |
+| 10 | Reference histograms (done) | UNIGE FrontEnd | Save a good histogram set and overlay it on the live one | Medium | Medium |
 | 11 | Online clustering | Phase 4 plan | Clusters per event in the live monitor (the vmmsc menu entry does nothing today) | Large | Depends on use |
 | 12 | Automatic convertFile (done) | Phase 4 plan | Run `convertFile` on each subrun file after it closes | Small | Medium |
 
@@ -100,7 +103,7 @@ Second list (2026-12-13), not from BabyMIND; 14, 16, 17, 18 and 22 were chosen:
 
 | # | Feature | What it would do | Effort | Value |
 | --- | --- | --- | --- | --- |
-| 13 | Histograms saved with each subrun | Save the monitor histograms in the subrun folder; open a past run in the Live monitor; makes 10 nearly free | Small–medium | High |
+| 13 | Histograms saved with each subrun (done) | Save the monitor histograms in the subrun folder; open a past run in the Live monitor; makes 10 nearly free | Small–medium | High |
 | 14 | Noisy and dead channel finder (done) | Channels far from the median of their VMM, one-click mask | Small–medium | High |
 | 15 | Replay a recorded file | Open a pcapng of a past run in the Live monitor | Medium | Medium–high |
 | 16 | Rate per VMM over time (done) | Hit rate per VMM, so a VMM or hybrid that drops out shows | Small | Medium |
@@ -108,10 +111,10 @@ Second list (2026-12-13), not from BabyMIND; 14, 16, 17, 18 and 22 were chosen:
 | 18 | Alarm notifications (done) | Alarms and run errors by email, Slack/Mattermost or Telegram | Small | High for long runs |
 | 19 | Shift logbook | Notes on a timeline tagged with the run, editable comments, shift summary | Small | Medium |
 | 20 | Run queue | Several runs with different configurations one after another | Medium | Medium |
-| 21 | Configuration history and diff | Every activated configuration kept; register differences between two | Small–medium | Medium–high |
+| 21 | Configuration history and diff (done) | Every activated configuration kept; register differences between two | Small–medium | Medium–high |
 | 22 | Health check (done) | Test pulses on every channel, compared with the last check | Medium | Medium |
 | 23 | Copy to storage | rsync each subrun to a storage server and verify | Small–medium | High if the disk is small |
-| 24 | Time-left estimate | "Disk full in X h" from the write rate | Small | Medium |
+| 24 | Time-left estimate (done) | "Disk full in X h" from the write rate | Small | Medium |
 | 25 | HV, gas and environment readout | Read HV supply, gas flow, sensors; record and alarm | Medium–large | High if readable |
 | 26 | Phone view | Compact read-only page | Small | Low–medium |
 
@@ -121,7 +124,7 @@ Second list (2026-12-13), not from BabyMIND; 14, 16, 17, 18 and 22 were chosen:
 2. ~~Housekeeping and alarms (1) and the FEC status panel (2)~~: done.
 3. ~~Small additions: keep awake (4), rate feed (3), command log (8), automatic convertFile (12)~~: done. One-click start (5) is left; it needs the DAQ PC's operating system.
 4. Trigger and spill handling (6), if the setup has a trigger or spill signal.
-5. ~~Per-channel views (9)~~: done. Reference histograms (10), after the first real runs show what a good run looks like.
+5. ~~Per-channel views (9)~~: done. ~~Reference histograms (10)~~: done; set one after the first good real run.
 6. Online clustering (11), if wanted.
 
 Each step ends with tests, a check in the browser, a local commit and a stop for review.

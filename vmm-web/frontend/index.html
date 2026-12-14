@@ -19,6 +19,7 @@
       <hr>
       <button data-click="cfg-save-btn">Save configuration</button>
       <button data-click="cfg-saveas-btn">Save configuration as…</button>
+      <button data-click="cfg-history-btn">Configuration history and compare…</button>
       <hr>
       <button data-click="log-save-btn">Save log…</button>
       <hr>
@@ -106,7 +107,9 @@
         <dt>Hits</dt><dd id="stat-hits">—</dd>
         <dt>Frames</dt><dd id="stat-frames">—</dd>
         <dt title="Frames missing from the frame counter sequence">Lost frames</dt><dd id="stat-lost">—</dd>
-        <dt>Disk</dt><dd id="stat-disk">—</dd>
+        <dt title="Bytes per second written to the subrun file">Writing</dt><dd id="stat-disk">—</dd>
+        <dt>Disk free</dt><dd id="stat-free">—</dd>
+        <dt title="At the present write rate, until only 1 GB is left (then the run stops)">Disk full in</dt><dd id="stat-left">—</dd>
       </dl>
     </fieldset>
 
@@ -195,6 +198,7 @@
     <div class="page" id="page-runs">
       <div class="toolbar"><button id="runs-reload-btn">Reload</button>
         <button id="runs-convert-btn" disabled title="Run convertFile on every file of the selected run">Convert run</button>
+        <button id="runs-show-btn" disabled title="Show the histograms saved with the selected run in the Live monitor">Show in monitor</button>
         <span class="note">Click a run to see its files.</span></div>
       <div class="table-wrap">
         <table class="list">
@@ -216,6 +220,7 @@
         <button id="cfg-save-btn" disabled>Save</button>
         <button id="cfg-saveas-btn" disabled>Save As…</button>
         <button id="cfg-reload-list" title="Refresh file list">↻</button>
+        <button id="cfg-history-btn" title="Configurations sent to the FECs, and differences between two">History and compare…</button>
       </div>
 
       <div class="card">
@@ -277,6 +282,13 @@
         <span class="status-pill idle" id="mon-status">offline</span>
         <button id="mon-reset-btn" style="margin-left:.5rem">Reset histograms</button>
         <button id="mon-debug-btn" style="margin-left:.25rem">Debug</button>
+        <span class="mon-source">
+          <label for="mon-source">Show</label>
+          <select id="mon-source" title="The live data, or the histograms saved with a past run"><option value="">Live data</option></select>
+          <select id="mon-subrun" hidden></select>
+          <button id="mon-live-btn" hidden>Back to live data</button>
+          <span class="note" id="mon-saved-note"></span>
+        </span>
       </div>
 
       <!-- Debug panel (hidden by default) -->
@@ -313,8 +325,26 @@
         </div>
       </div>
 
+      <div class="card" id="ref-view">
+        <div class="card-title">Reference</div>
+        <div class="toolbar">
+          <span class="note" id="ref-label"></span>
+          <label class="check"><input type="checkbox" id="ref-overlay" checked> Overlay in the spectra</label>
+          <button id="ref-set-btn" disabled>Use the live histograms as reference</button>
+          <button id="ref-clear-btn" disabled>Remove</button>
+        </div>
+        <div class="table-wrap"><table class="list" id="ref-table">
+          <thead><tr><th>VMM</th><th>Hits/s</th><th>Reference</th>
+            <th>Mean ADC</th><th>Reference</th>
+            <th title="Largest difference between the two cumulative ADC distributions: 0 % the same shape, 100 % no overlap">ADC shape difference</th></tr></thead>
+          <tbody id="ref-body"></tbody>
+        </table></div>
+        <p class="note">Dotted lines are the reference, scaled to the same number of hits. Hits/s of live data is over
+          the last 10 s. Marked: rate off by more than ×1.5, or shape difference above 10 %.</p>
+      </div>
+
       <div class="monitor-grid">
-        <div class="plot-box">
+        <div class="plot-box live-only">
           <div class="plot-title">Hit rate / time</div>
           <div id="plot-hitrate" style="height:240px"></div>
         </div>
@@ -322,7 +352,7 @@
           <div class="plot-title">Hit rate per VMM / time</div>
           <div id="plot-rate-vmm" style="height:240px"></div>
         </div>
-        <div class="plot-box">
+        <div class="plot-box live-only">
           <div class="plot-title">VMM temperature / time</div>
           <div id="plot-temp" style="height:240px"></div>
         </div>
@@ -545,6 +575,25 @@
   </form>
 </dialog>
 
+<dialog id="cfgh-dialog">
+  <h2>Configuration history and compare</h2>
+  <p class="note">Every configuration sent to the FECs is kept. Compare any two: sent ones, the configuration
+    of a run, files, or the active one.</p>
+  <div class="form-grid cfgh-grid">
+    <label for="cfgh-a">From (A)</label><select id="cfgh-a"></select>
+    <label for="cfgh-b">To (B)</label><select id="cfgh-b"></select>
+  </div>
+  <p class="note" id="cfgh-summary"></p>
+  <div class="table-wrap cfgh-table"><table class="list">
+    <thead><tr><th>Where</th><th>Register</th><th>Channels</th><th>A</th><th>B</th></tr></thead>
+    <tbody id="cfgh-body"></tbody>
+  </table></div>
+  <div class="dialog-buttons">
+    <button id="cfgh-restore-btn" disabled title="Make configuration A the active one (then Configure to send it)">Make A active</button>
+    <button id="cfgh-close" class="primary">Close</button>
+  </div>
+</dialog>
+
 <dialog id="notify-dialog">
   <h2>Notifications</h2>
   <form method="dialog" id="notify-form">
@@ -618,6 +667,8 @@
 <script src="/static/js/channel_check.js"></script>
 <script src="/static/js/strips.js"></script>
 <script src="/static/js/notify.js"></script>
+<script src="/static/js/saved_view.js"></script>
+<script src="/static/js/config_history.js"></script>
 <script src="/static/js/hk_panel.js"></script>
 <script src="/static/js/calib_panel.js"></script>
 <script src="/static/js/tools_panel.js"></script>

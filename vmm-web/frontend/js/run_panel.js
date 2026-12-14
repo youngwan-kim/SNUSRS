@@ -17,6 +17,12 @@ function formatBytes(bytes) {
   return `${bytes.toFixed(i ? 1 : 0)} ${units[i]}`;
 }
 
+// Rough remaining time, e.g. "3 h 20 min", "2 d 4 h"
+function formatTimeLeft(seconds) {
+  const m = Math.floor(seconds / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  return d ? `${d} d ${h % 24} h` : h ? `${h} h ${m % 60} min` : `${m} min`;
+}
+
 // ── Settings ─────────────────────────────────────────────────────────────────
 
 function _fillRunForm(run) {

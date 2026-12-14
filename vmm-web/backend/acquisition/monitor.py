@@ -1,4 +1,5 @@
 """Live monitor: receives SRS data frames on UDP and accumulates histograms per FEC and VMM."""
+import json
 import logging
 import socket
 import threading
@@ -238,6 +239,62 @@ class Histograms:
             "rate_per_vmm": self.rate_per_vmm(),
         }
         return result
+
+    # ── saving and loading ───────────────────────────────────────────────────
+
+    def export(self) -> dict[str, np.ndarray]:
+        """Copy of everything, for numpy.savez; read back with from_export."""
+        with self._lock:
+            arrays = {}
+            for fec_id, f in self._fecs.items():
+                arrays |= {f"fec{fec_id}_adc": f.ch_adc.copy(), f"fec{fec_id}_tdc": f.ch_tdc.copy(),
+                           f"fec{fec_id}_bcid": f.ch_bcid.copy(), f"fec{fec_id}_over": f.ch_over_threshold.copy()}
+            seconds = [second for second, _ in self._per_vmm]
+            arrays["rate_t"] = np.array(seconds, np.int64)
+            for fec_id in self._fecs:
+                arrays[f"rate{fec_id}"] = np.array(
+                    [counts.get(fec_id, np.zeros(N_VMM, np.int64)) for _, counts in self._per_vmm],
+                    np.int64).reshape(len(seconds), N_VMM)
+            meta = {"version": 1, "total_hits": self.total_hits, "start_time": self.start_time,
+                    "stop_time": self.stop_time or time.time(),
+                    "fecs": {str(i): {"frames": f.frames, "lost_frames": f.lost_frames} for i, f in self._fecs.items()},
+                    "senders": {ip: {"frames": v["frames"], "ids": sorted(v["ids"])} for ip, v in self._senders.items()}}
+        arrays["meta"] = np.array(json.dumps(meta))
+        return arrays
+
+    @classmethod
+    def from_export(cls, arrays, base=None, start: float | None = None, stop: float | None = None) -> "Histograms":
+        """
+        Frozen histograms from export(). base: an earlier export of the same filling, subtracted,
+        which gives the content of one subrun from the sums saved after each subrun.
+        """
+        meta = json.loads(str(arrays["meta"][()]))
+        old = json.loads(str(base["meta"][()])) if base is not None else None
+        h = cls()
+        for key, values in meta["fecs"].items():
+            fec_id, f = int(key), FecHistograms()
+            for name, target in (("adc", f._ch_adc), ("tdc", f._ch_tdc), ("bcid", f._ch_bcid),
+                                 ("over", f._ch_over_threshold)):
+                target += arrays[f"fec{fec_id}_{name}"]
+                if old is not None and f"fec{fec_id}_{name}" in base:
+                    target -= base[f"fec{fec_id}_{name}"]
+            f.frames, f.lost_frames = values["frames"], values["lost_frames"]
+            if old is not None and key in old["fecs"]:
+                f.frames -= old["fecs"][key]["frames"]
+                f.lost_frames -= old["fecs"][key]["lost_frames"]
+            h._fecs[fec_id] = f
+        for ip, v in meta["senders"].items():
+            frames = v["frames"] - (old["senders"].get(ip, {}).get("frames", 0) if old else 0)
+            h._senders[ip] = {"frames": frames, "ids": set(v["ids"])}
+        h.total_hits = meta["total_hits"] - (old["total_hits"] if old else 0)
+        h.start_time = start if start is not None else old["stop_time"] if old else meta["start_time"]
+        h.stop_time = stop if stop is not None else meta["stop_time"]
+        seconds = arrays["rate_t"]
+        for i, second in enumerate(seconds):
+            if h.start_time - 1 <= second <= h.stop_time:
+                h._per_vmm.append([int(second), {int(k[4:]): arrays[k][i].copy() for k in arrays
+                                                 if k.startswith("rate") and k != "rate_t"}])
+        return h
 
     def hits_per_channel(self) -> tuple[dict[int, np.ndarray], dict[str, set[int]]]:
         """Hits per FEC ID as [vmm, channel], and the FEC IDs seen from each sender IP."""

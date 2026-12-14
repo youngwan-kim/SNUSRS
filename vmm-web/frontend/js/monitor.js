@@ -29,14 +29,17 @@ function connectMonitor() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const ws = new WebSocket(`${proto}://${location.host}/api/acq/ws`);
   ws.onmessage = e => {
-    const snap = JSON.parse(e.data);
+    const live = JSON.parse(e.data);
     const pill = document.getElementById('mon-status');
-    pill.textContent = _plotsPaused ? 'paused' : snap.running ? 'live' : 'stopped';
-    pill.className = 'status-pill ' + (snap.running && !_plotsPaused ? 'acq' : 'idle');
+    pill.textContent = _plotsPaused ? 'paused' : showingSaved() ? 'saved run' : live.running ? 'live' : 'stopped';
+    pill.className = 'status-pill ' + (live.running && !_plotsPaused && !showingSaved() ? 'acq' : 'idle');
     // total_hits going down means that the histograms were reset
-    if (_lastHits !== null && snap.total_hits < _lastHits) _clearPlots();
-    _lastHits = snap.total_hits;
-    if (!_plotsPaused && (snap.running || snap.total_hits)) updatePlots(snap);
+    if (_lastHits !== null && live.total_hits < _lastHits && !showingSaved()) _clearPlots();
+    _lastHits = live.total_hits;
+    // the Run page always shows the live data
+    const onRunPage = document.getElementById('page-run').classList.contains('active');
+    const snap = onRunPage ? live : monitorSnapshot(live);
+    if (!_plotsPaused && snap && (snap.running || snap.total_hits)) updatePlots(snap);
   };
   ws.onclose = () => setTimeout(connectMonitor, 2000);
 }
@@ -175,8 +178,10 @@ function updatePlots(snap) {
     const xs = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
     const ys = snap.adc.slice(lo, hi + 1);
 
-    _ensurePlot(onRunPage ? 'plot-run-adc' : 'plot-adc',
-      [_histogram(xs, ys, PLOT_COLORS[0])],
+    const traces = [_histogram(xs, ys, PLOT_COLORS[0], 'shown')];
+    const ref = !onRunPage && refShown() && refScaled(_sv.ref.adc, snap.adc);
+    if (ref) traces.push(refTrace(xs, ref.slice(lo, hi + 1), REF_COLOR, 'reference'));
+    _ensurePlot(onRunPage ? 'plot-run-adc' : 'plot-adc', traces,
       { ..._LAYOUT_BASE,
         xaxis: { ..._LAYOUT_BASE.xaxis, title: { text: 'ADC (counts)', font: { size: 10 } }, range: [lo, hi] },
         yaxis: { ..._LAYOUT_BASE.yaxis, rangemode: 'tozero', title: { text: 'hits', font: { size: 10 } } },
@@ -214,12 +219,13 @@ function updatePlots(snap) {
 
   // ── BCID and TDC histograms per VMM ───────────────────────────────────────
   _updateVmmHistogram('plot-bcid-vmm', snap.bcid_per_vmm,
-    Array.from({ length: 128 }, (_, i) => i * 32), 'BCID');
+    Array.from({ length: 128 }, (_, i) => i * 32), 'BCID', _sv.ref?.bcid_per_vmm);
   _updateVmmHistogram('plot-tdc-vmm', snap.tdc_per_vmm,
-    Array.from({ length: 256 }, (_, i) => i), 'TDC');
+    Array.from({ length: 256 }, (_, i) => i), 'TDC', _sv.ref?.tdc_per_vmm);
 
   updateChannelView(snap);
   updateStripPlots(snap.strips);
+  _drawComparison(snap);
 }
 
 function _updateRatePerVmm(rates) {
@@ -259,6 +265,7 @@ function _updateAdcPerVmm(snap) {
   const xs = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
   const traces = Object.entries(snap.adc_per_vmm).map(([key, counts], i) => 
     _histogram(xs, counts.slice(lo, hi + 1), PLOT_COLORS[i % PLOT_COLORS.length], vmmLabel(key)));
+  _addReference(traces, snap.adc_per_vmm, _sv.ref?.adc_per_vmm, lo, hi, xs);
 
   _ensurePlot('plot-adc-vmm', traces, {
     ..._LAYOUT_BASE,
@@ -267,6 +274,15 @@ function _updateAdcPerVmm(snap) {
     yaxis: { ..._LAYOUT_BASE.yaxis, rangemode: 'tozero', title: { text: 'hits', font: { size: 10 } } },
     legend: { font: { size: 10 }, bgcolor: 'transparent' },
     showlegend: true,
+  });
+}
+
+// Dotted reference spectra, each in the colour of its VMM and scaled to its number of hits
+function _addReference(traces, perVmm, refPerVmm, lo, hi, xs) {
+  if (!refShown() || !refPerVmm) return;
+  Object.entries(perVmm).forEach(([key, counts], i) => {
+    const ref = refScaled(refPerVmm[key], counts);
+    if (ref) traces.push(refTrace(xs, ref.slice(lo, hi + 1), PLOT_COLORS[i % PLOT_COLORS.length], 'ref. ' + vmmLabel(key)));
   });
 }
 
@@ -281,7 +297,7 @@ function _vmmHistLayout(xTitle) {
 }
 
 // Generic overlaid bar histogram per VMM (reused for BCID, TDC)
-function _updateVmmHistogram(plotId, perVmm, xLabels, xTitle) {
+function _updateVmmHistogram(plotId, perVmm, xLabels, xTitle, refPerVmm) {
   const layout = _vmmHistLayout(xTitle);
 
   if (!perVmm || !Object.keys(perVmm).length) {
@@ -313,6 +329,7 @@ function _updateVmmHistogram(plotId, perVmm, xLabels, xTitle) {
   const xs = xLabels.slice(lo, hi + 1);
   const traces = Object.entries(perVmm).map(([key, counts], i) => 
     _histogram(xs, counts.slice(lo, hi + 1), PLOT_COLORS[i % PLOT_COLORS.length], vmmLabel(key)));
+  _addReference(traces, perVmm, refPerVmm, lo, hi, xs);
 
   _ensurePlot(plotId, traces, layout);
 }

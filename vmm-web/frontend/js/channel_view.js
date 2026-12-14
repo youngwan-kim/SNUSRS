@@ -15,7 +15,7 @@ function updateChannelView(snap) {
     _chv.key = keys[0];
     _chvEl('ch-vmm').value = _chv.key;
   }
-  _drawHitsPerChannel(snap.channels_per_vmm[_chv.key]);
+  _drawHitsPerChannel(snap.channels_per_vmm[_chv.key], refShown() ? _sv.ref.channels_per_vmm?.[_chv.key] : null);
   _loadChannel();
 }
 
@@ -42,12 +42,15 @@ function _fillVmmChoice(keys) {
   if (_chv.key && keys.includes(_chv.key)) select.value = _chv.key;
 }
 
-function _drawHitsPerChannel(counts) {
+function _drawHitsPerChannel(counts, refCounts) {
   if (!counts) return;
   const colors = counts.map((_, i) => i === _chv.channel ? PLOT_COLORS[1] : PLOT_COLORS[0]);
-  _ensurePlot('plot-chv-hits',
-    [{ x: counts.map((_, i) => i), y: counts, type: 'bar', marker: { color: colors }, hovertemplate: 'channel %{x}: %{y} hits<extra></extra>' }],
-    { ...PLOT_LAYOUT, bargap: 0.1,
+  const x = counts.map((_, i) => i);
+  const traces = [{ x, y: counts, type: 'bar', name: 'shown', marker: { color: colors }, hovertemplate: 'channel %{x}: %{y} hits<extra></extra>' }];
+  const ref = refScaled(refCounts, counts);
+  if (ref) traces.push(refTrace(x, ref, REF_COLOR, 'reference'));
+  _ensurePlot('plot-chv-hits', traces,
+    { ...PLOT_LAYOUT, bargap: 0.1, showlegend: false,
       xaxis: { ...PLOT_LAYOUT.xaxis, range: [-0.5, 63.5], title: { text: 'channel', font: { size: 10 } } },
       yaxis: { ...PLOT_LAYOUT.yaxis, rangemode: 'tozero', title: { text: 'hits', font: { size: 10 } } } },
     point => selectChannel(_chv.key, point.x));
@@ -61,22 +64,25 @@ async function _loadChannel() {
     do {
       _chv.again = false;
       const [fec, vmm] = _chv.key.split('.');
-      const ch = await apiGet(`/api/acq/channel?fec=${fec}&vmm=${vmm}&channel=${_chv.channel}`);
-      if (`${ch.fec}.${ch.vmm}` === _chv.key && ch.channel === _chv.channel) _drawChannel(ch);
+      const query = `/api/acq/channel?fec=${fec}&vmm=${vmm}&channel=${_chv.channel}`;
+      const ch = await apiGet(query + sourceQuery());
+      const ref = refShown() ? await apiGet(query + '&reference=true').catch(() => null) : null;
+      if (`${ch.fec}.${ch.vmm}` === _chv.key && ch.channel === _chv.channel) _drawChannel(ch, ref);
     } while (_chv.again);
   } catch (e) {
     _chvEl('ch-info').textContent = 'Cannot read the channel: ' + e.message;
   } finally { _chv.loading = false; }
 }
 
-function _drawChannel(ch) {
+function _drawChannel(ch, ref) {
   const fmt = (mean, rms) => mean == null ? '—' : `${mean} ± ${rms}`;
   const setting = _channelSetting(ch.fec, ch.vmm, ch.channel);
   _chvEl('ch-info').textContent = `${vmmLabel(_chv.key)} channel ${ch.channel}: `
     + `${ch.hits.toLocaleString()} hits, ADC ${fmt(ch.adc_mean, ch.adc_rms)}, TDC ${fmt(ch.tdc_mean, ch.tdc_rms)}, `
     + `${ch.over_threshold.toLocaleString()} over threshold` + (setting ? ` — ${setting}` : '');
 
-  const spectrum = (id, counts, scale, title, trim) => {
+  const spectrum = (id, key, scale, title, trim) => {
+    const counts = ch[key];
     let lo = 0, hi = counts.length - 1;
     if (trim && ch.hits) {
       while (lo < hi && !counts[lo]) lo++;
@@ -84,16 +90,19 @@ function _drawChannel(ch) {
       lo = Math.max(0, lo - trim); hi = Math.min(counts.length - 1, hi + trim);
     }
     const xs = Array.from({ length: hi - lo + 1 }, (_, i) => (lo + i) * scale);
-    _ensurePlot(id, [_histogram(xs, counts.slice(lo, hi + 1), PLOT_COLORS[0])],
+    const traces = [_histogram(xs, counts.slice(lo, hi + 1), PLOT_COLORS[0], 'shown')];
+    const scaled = ref && refScaled(ref[key], counts);
+    if (scaled) traces.push(refTrace(xs, scaled.slice(lo, hi + 1), REF_COLOR, 'reference'));
+    _ensurePlot(id, traces,
       { ...PLOT_LAYOUT,
         xaxis: { ...PLOT_LAYOUT.xaxis, title: { text: title, font: { size: 10 } } },
         yaxis: { ...PLOT_LAYOUT.yaxis, rangemode: 'tozero', title: { text: 'hits', font: { size: 10 } } },
         annotations: ch.hits ? [] : [{ text: 'No hits in this channel', showarrow: false, font: { size: 11, color: '#666' },
                                        xref: 'paper', yref: 'paper', x: 0.5, y: 0.5 }] });
   };
-  spectrum('plot-chv-adc', ch.adc, 1, 'ADC (counts)', 8);
-  spectrum('plot-chv-tdc', ch.tdc, 1, 'TDC (counts)', 4);
-  spectrum('plot-chv-bcid', ch.bcid, 32, 'BCID (32 per bin)', 2);
+  spectrum('plot-chv-adc', 'adc', 1, 'ADC (counts)', 8);
+  spectrum('plot-chv-tdc', 'tdc', 1, 'TDC (counts)', 4);
+  spectrum('plot-chv-bcid', 'bcid', 32, 'BCID (32 per bin)', 2);
 }
 
 // Mask, trim and test pulse of the channel in the active configuration. The FEC ID in the data

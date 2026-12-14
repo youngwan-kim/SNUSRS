@@ -167,7 +167,7 @@ def test_converts_each_subrun_file(client, config, sim, convert, tmp_path):
     folder = tmp_path / "data" / "cosmic" / "Run_0001"
     for n in (0, 1):
         files = list((folder / f"SubRun_{n:03d}").iterdir())
-        assert sorted(f.suffix for f in files) == [".log", ".pcapng", ".root"]
+        assert sorted(f.suffix for f in files) == [".log", ".npz", ".pcapng", ".root"]   # npz: histograms
         log = next(f for f in files if f.name.endswith(".convert.log")).read_text()
         assert f"'-tag', 'run1.{n}'" in log
     last = processing(client)["last"]

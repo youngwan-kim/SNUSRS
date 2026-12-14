@@ -16,7 +16,7 @@ const _vmmName = v => `FEC ${v.fec} hybrid ${v.hybrid} VMM ${v.chip}`;
 document.getElementById('cc-check-btn').addEventListener('click', async () => {
   const noisy = document.getElementById('cc-noisy').value, dead = document.getElementById('cc-dead').value;
   try {
-    _ccResult = await apiGet(`/api/acq/channel_check?noisy_factor=${noisy}&dead_fraction=${dead}`);
+    _ccResult = await apiGet(`/api/acq/channel_check?noisy_factor=${noisy}&dead_fraction=${dead}` + sourceQuery());
   } catch (e) { toast('Cannot check the channels: ' + e.message, 'err'); return; }
   _drawChannelCheck(_ccResult);
 });
