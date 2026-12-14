@@ -8,6 +8,7 @@ import time
 from contextlib import asynccontextmanager
 
 from acquisition.monitor import get_monitor
+from config import history as config_history
 from core.events import events
 from core.settings import settings
 from fec.config_module import FECController
@@ -198,7 +199,12 @@ class Daq:
 
     async def configure(self, wait: bool = False) -> dict:
         async with self.operation("configuration", wait=wait):
-            return await self.send_config()
+            result = await self.send_config()
+            try:
+                config_history.record(self.config, self.config_name)
+            except OSError as exc:
+                events.warning(f"Configuration not added to the history: {exc}")
+            return result
 
     async def send_config(self) -> dict:
         """Send the active configuration. The caller must be inside an operation."""

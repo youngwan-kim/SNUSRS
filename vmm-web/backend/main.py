@@ -32,6 +32,7 @@ from core.command_log import command_log
 from core.housekeeping import housekeeping
 from core.keep_awake import keep_awake
 from core.notify import notifier
+from acquisition.archive import reference
 from core.state import DaqError, daq
 from run.controller import run
 from run.processing import processor
@@ -42,6 +43,7 @@ async def lifespan(app: FastAPI):
     notifier.start()        # first, so that it sees the messages of recover()
     run.recover()
     strips.load()
+    reference.load()
     housekeeping.start()
     processor.start()
     keep_awake.start(lambda: run.active or calibration.active or daq.acq_running)

@@ -86,6 +86,10 @@ function renderState(state) {
     : `${state.config_name} — ${state.configured ? 'sent to the FECs' : 'not sent to the FECs yet'}`;
   document.getElementById('stat-disk').textContent =
     run.file_bytes == null ? '—' : `${formatBytes(run.write_rate)}/s`;
+  document.getElementById('stat-free').textContent = formatBytes(run.disk_free);
+  const left = document.getElementById('stat-left');
+  left.textContent = run.time_left_s == null ? '—' : formatTimeLeft(run.time_left_s);
+  left.classList.toggle('hk-warn', run.time_left_s != null && run.time_left_s < 3600);
   if (state.stats) updateAcqStats(state.stats);
   renderRun(state, enable);
   renderCalibState(state, enable);
@@ -94,6 +98,9 @@ function renderState(state) {
   renderChannelCheck(state, enable);
   enable('strip-save', hasControl());
   renderNotify(state, enable);
+  renderSaved(state, enable);
+  enable('cfgh-restore-btn', mine && !run.active && !run.message && !state.acq_running && !busy
+         && /^(history|run):/.test(document.getElementById('cfgh-a').value));
   renderHybridArea();
   renderControl(state);
 }

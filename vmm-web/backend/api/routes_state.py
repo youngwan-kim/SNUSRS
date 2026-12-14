@@ -3,6 +3,7 @@ import asyncio
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from acquisition.archive import reference
 from calibration.controller import calibration
 from core.auth import access
 from core.command_log import command_log
@@ -22,7 +23,7 @@ def public_state() -> dict:
     return {**daq.public(), "run": run.public(), "calib": calibration.public(),
             "housekeeping": housekeeping.public(), "processing": processor.public(),
             "keep_awake": keep_awake.public(), "data_dir": str(settings.data_dir),
-            "notify": notifier.public(),
+            "notify": notifier.public(), "reference": reference.public(),
             "control": access.public()}
 
 

@@ -1,9 +1,15 @@
 """Configuration files and the active configuration."""
+import time
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from acquisition.archive import run_config, run_folder
 from api.deps import CONTROL, MANUAL
+from config import history
 from config.manager import list_configs, load_config, save_config
+from core.state import DaqError
+from run import store
 from core.events import events
 from core.state import daq
 
@@ -72,3 +78,68 @@ async def post_save(req: SaveRequest):
     daq.config_name = req.filename
     events.info(f"Configuration saved as {req.filename}")
     return {"saved": req.filename}
+
+
+# ── history and comparison ─────────────────────────────────────────────────────
+
+def _source(spec: str) -> tuple[dict, str]:
+    """
+    A configuration and its name, from "active", "file:<name>", "history:<entry>" or "run:<number>".
+    """
+    kind, _, name = spec.partition(":")
+    try:
+        if kind == "active":
+            if daq.config is None:
+                raise DaqError("No configuration is active")
+            return daq.config, daq.config_name or "active"
+        if kind == "file":
+            return load_config(name), name
+        if kind == "history":
+            entry = next((e for e in history.entries() if e["id"] == name), None)
+            label = f"{entry['name']} (sent {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(entry['time']))})" \
+                if entry else name
+            return history.read(name), label
+        if kind == "run":
+            number = int(name)
+            _, info = run_folder(number)
+            return run_config(number), f"run {number} ({info.get('config_name') or 'unnamed'})"
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc))
+    except (ValueError, OSError) as exc:
+        raise HTTPException(400, f"Cannot read {spec}: {exc}")
+    raise HTTPException(400, f"Unknown configuration source {spec!r}")
+
+
+@router.get("/history")
+def get_history():
+    """What can be compared: the history of sent configurations, files and runs."""
+    runs = [{"run": r["run"], "run_type": r.get("run_type"), "start": r.get("start"),
+             "config_name": r.get("config_name")} for r in store.list_runs(200)]
+    return {"history": history.entries()[:500], "files": list_configs(), "runs": runs}
+
+
+@router.get("/diff")
+def get_diff(a: str, b: str):
+    """Register differences from configuration a to configuration b."""
+    config_a, name_a = _source(a)
+    config_b, name_b = _source(b)
+    return {"a": name_a, "b": name_b, "changes": history.diff(config_a, config_b)}
+
+
+class RestoreRequest(BaseModel):
+    source: str
+
+
+@router.post("/restore", dependencies=MANUAL)
+async def post_restore(req: RestoreRequest):
+    """Make a configuration from the history or of a run the active one."""
+    if not req.source.startswith(("history:", "run:")):
+        raise HTTPException(400, "Only history entries and runs can be restored")
+    config, name = _source(req.source)
+    if req.source.startswith("history:"):
+        name = name.split(" (sent ")[0]
+    else:
+        name = (store.read_info(run_folder(int(req.source[4:]))[0]) or {}).get("config_name") or name
+    daq.set_config(config, name)
+    events.info(f"Configuration {name} restored from {req.source.replace(':', ' ')}")
+    return _active()

@@ -14,6 +14,7 @@ import shutil
 import time
 from pathlib import Path
 
+from acquisition import archive
 from acquisition.monitor import get_monitor
 from core.events import events
 from core.settings import settings
@@ -29,8 +30,19 @@ PAUSE_S = 2.0                   # between subruns
 ACQ_OFF_ATTEMPTS = 3
 MIN_FREE_BYTES = 1_000_000_000
 MAX_SUBRUNS = 1000              # as in BabyMIND
+TIME_LEFT_WARNING_S = 3600      # warn once per run when the disk will be full within this time
 
 DEFAULT_SETTINGS = {"run_type": "test", "subrun_length_s": 390, "n_subruns": 1, "comment": ""}
+
+
+def disk_free(path: Path) -> int | None:
+    """Free bytes on the disk of path, or of its nearest existing parent."""
+    for folder in (path, *path.parents):
+        try:
+            return shutil.disk_usage(folder).free
+        except OSError:
+            continue
+    return None
 
 
 class RunError(Exception):
@@ -50,6 +62,8 @@ class RunController:
         self._subrun_start: float | None = None     # monotonic time of ACQ on
         self._recorder = None
         self._write_rate = 0.0
+        self._disk_free: int | None = None
+        self._time_left_warned = False
         self._next_number = 1
 
     # ── state ────────────────────────────────────────────────────────────────
@@ -89,8 +103,16 @@ class RunController:
             "elapsed_s": round(elapsed, 1) if elapsed is not None else None,
             "file_bytes": self._recorder.size if self._recorder else None,
             "write_rate": round(self._write_rate),
+            "disk_free": self._disk_free if self.active else disk_free(settings.data_dir),
+            "time_left_s": self.time_left(),
             "recorder": self._recorder.name if self._recorder else None,
         }
+
+    def time_left(self) -> float | None:
+        """Seconds until the disk is full (down to the minimum kept free) at the present write rate."""
+        if not self.active or self._recorder is None or self._write_rate <= 0 or self._disk_free is None:
+            return None
+        return max(self._disk_free - MIN_FREE_BYTES, 0) / self._write_rate
 
     def recover(self):
         """At server start: continue the numbering and deal with a run that was cut off."""
@@ -158,6 +180,7 @@ class RunController:
         self._next_number = store.next_run_number()
         self._stop.clear()
         self._stop_reason = None
+        self._time_left_warned = False
         self._task = asyncio.create_task(self._run())
         return {"run": number}
 
@@ -255,11 +278,14 @@ class RunController:
                 self._write_rate = 0.0
                 written = await recorder.stop()
             after = get_monitor().hist.summary()
+            saved = await self._save_histograms(folder / archive.FILE)
             result = {"subrun": number, "file": str(path.relative_to(self._dir)),
                       "recorder": recorder_name, "start": start, "end": time.time(), **written,
                       "hits": after["total_hits"] - before["total_hits"],
                       "frames": after["total_frames"] - before["total_frames"],
                       "lost_frames": after["lost_frames"] - before["lost_frames"]}
+            if saved:
+                result["histograms"] = str(saved.relative_to(self._dir))
             self._info["subruns"].append(result)
             self._save()
             if not recorder.error and path.exists():
@@ -285,7 +311,21 @@ class RunController:
                 self._write_rate = (size - last_size) / (now - last_time)
                 last_time, last_size = now, size
                 self._check_disk()
+                left = self.time_left()
+                if left is not None and left < TIME_LEFT_WARNING_S and not self._time_left_warned:
+                    self._time_left_warned = True
+                    events.warning(f"The disk will be full in about {left / 60:.0f} min at "
+                                   f"{self._write_rate / 1e6:.1f} MB/s ({self._disk_free / 1e9:.1f} GB free)")
             await self._sleep(min(TICK_S, end - now))
+
+    async def _save_histograms(self, path: Path) -> Path | None:
+        """The histograms so far, next to the subrun file. A failure does not end the run."""
+        try:
+            await asyncio.to_thread(lambda: archive.save(get_monitor().hist.export(), path))
+            return path
+        except OSError as exc:
+            events.warning(f"Histograms not saved: {exc}")
+            return None
 
     async def _acq_off(self) -> bool:
         """Switch ACQ off and wait for the confirmation. True if it is off."""
@@ -302,7 +342,7 @@ class RunController:
             pass
 
     def _check_disk(self):
-        free = shutil.disk_usage(self._dir).free
+        free = self._disk_free = shutil.disk_usage(self._dir).free
         if free < MIN_FREE_BYTES:
             raise RunError(f"Only {free / 1e9:.1f} GB free in {settings.data_dir}")
 

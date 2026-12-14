@@ -49,10 +49,12 @@ Files of a run:
 
 ```
 ~/snusrs_data/<run type>/Run_0033/run.json, config.json, run.log, housekeeping.csv
-                                  SubRun_000/Run_0033_SubRun_000_<time>.pcapng
+                                  SubRun_000/Run_0033_SubRun_000_<time>.pcapng, histograms.npz
 ```
 
-`run.json` also holds the firmware versions and hybrid IDs known at the start, and `housekeeping.csv` the VMM temperatures read during the run.
+`run.json` also holds the firmware versions and hybrid IDs known at the start, and `housekeeping.csv` the VMM temperatures read during the run. `histograms.npz` holds the Live monitor histograms at the end of the subrun (sums since the start of the run; NumPy format).
+
+The Counters box shows the free disk space and, during a run, the time until the disk is full at the present write rate. The log warns once per run when that is less than an hour; at 1 GB free the run stops.
 
 Continue with `convertFile` as in step 6 above, or let the server do it (next section).
 
@@ -85,6 +87,16 @@ Every command sent to a FEC and every reply is logged in hex, with the time in m
 ## Sleep
 
 While a run, a calibration or acquisition is on, the server keeps the PC from going to sleep (`caffeinate` on macOS, `systemd-inhibit` on Linux, the system call on Windows). The status line says *PC kept awake*. If that is not possible, a warning says so; switch off sleep in the system settings then. Screen locking is not affected.
+
+## Past runs and the reference
+
+**Show** at the top of the Live monitor, or **Show in monitor** on the Run history tab, displays the histograms saved with a past run, for the whole run or one subrun, instead of the live ones. The toolbar turns yellow while a saved run is shown; **Back to live data** returns. The channel panel and the noisy/dead channel check then work on the saved run (the check with that run's configuration).
+
+The **Reference** box keeps one set of histograms to compare with: **Use the shown run as reference** (or the live histograms, when no saved run is shown). The reference is a copy in `~/snusrs_data/reference/`, so it stays when the run is deleted. With **Overlay** ticked, the spectra show the reference as dotted lines scaled to the same number of hits, and the table lists per VMM the hit rate, the mean ADC and how different the ADC distribution is (largest difference of the cumulative distributions). Rates that differ by more than ×1.5 and shapes that differ by more than 10 % are marked.
+
+## Configuration history
+
+Every configuration sent to the FECs is kept in `~/snusrs_data/config_history/` (a new file only when it changed). *Configuration → History and compare…* lists register differences between any two: sent ones, the configuration of a run, files, and the active one. Channels with the same change are shown together, e.g. `sd` on channels 0–31. **Make A active** restores an older one; press Configure to send it.
 
 ## One channel
 
