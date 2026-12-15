@@ -1,83 +1,82 @@
 // ── Config panel — tab-based UI ───────────────────────────────────────────────
 
-// ── VMM global register metadata (matches vmm.h / vmm.cpp defaults) ──────────
+// ── VMM global registers. Defaults as in vmm.cpp, descriptions from SetVMMToolTips in vmmsc ──────────
 const VMM_GLOBAL_REGS = [
   // Signal
   { key:'sg',       max:7,    def:2,   label:'sg',       desc:'Gain: 0=0.5, 1=1, 2=3, 3=4.5, 4=6, 5=9, 6=12, 7=16 mV/fC', group:'Signal' },
-  { key:'st',       max:3,    def:0,   label:'st',       desc:'Peaking time: 0=200ns, 1=100ns, 2=50ns, 3=25ns',             group:'Signal' },
-  { key:'stc',      max:3,    def:0,   label:'stc',      desc:'Conversion time: 0=60ns, 1=100ns, 2=350ns, 3=650ns',         group:'Signal' },
-  { key:'sfam',     max:1,    def:0,   label:'sfam',     desc:'Timing: 0=at threshold, 1=at peak',                          group:'Signal' },
-  { key:'sfm',      max:1,    def:0,   label:'sfm',      desc:'Filter mode enable',                                         group:'Signal' },
-  { key:'sfa',      max:1,    def:0,   label:'sfa',      desc:'Filter active',                                              group:'Signal' },
-  { key:'sbip',     max:1,    def:1,   label:'sbip',     desc:'Bipolar input (1=enable)',                                   group:'Signal' },
-  { key:'sng',      max:1,    def:0,   label:'sng',      desc:'Negative polarity',                                          group:'Signal' },
-  { key:'ssh',      max:1,    def:0,   label:'ssh',      desc:'Sample-and-hold mode',                                       group:'Signal' },
+  { key:'st',       max:3,    def:0,   label:'st',       desc:'Peaking time: 0=200ns, 1=100ns, 2=50ns, 3=25ns', group:'Signal' },
+  { key:'stc',      max:3,    def:0,   label:'stc',      desc:'Conversion time: 0=60ns, 1=100ns, 2=350ns, 3=650ns', group:'Signal' },
+  { key:'sfam',     max:1,    def:0,   label:'sfam',     desc:'Timing: 0=at threshold, 1=at peak', group:'Readout' },
+  { key:'sfm',      max:1,    def:0,   label:'sfm',      desc:'Full-mirror (AC) and high-leakage operation (enables slh)', group:'Signal' },
+  { key:'sfa',      max:1,    def:0,   label:'sfa',      desc:'ART enable', group:'Readout' },
+  { key:'sbip',     max:1,    def:1,   label:'sbip',     desc:'Bipolar shape', group:'Signal' },
+  { key:'sng',      max:1,    def:0,   label:'sng',      desc:'Neighbour (channel and chip) triggering', group:'Threshold' },
+  { key:'ssh',      max:1,    def:0,   label:'ssh',      desc:'Sub-hysteresis discrimination', group:'Threshold' },
   // Threshold
-  { key:'sdt',      max:1023, def:300, label:'sdt',      desc:'Coarse threshold DAC (0–1023)',                              group:'Threshold' },
-  { key:'sdcks',    max:1,    def:0,   label:'sdcks',    desc:'Threshold DAC clock select',                                 group:'Threshold' },
-  { key:'sdcka',    max:1,    def:0,   label:'sdcka',    desc:'Threshold DAC clock active',                                 group:'Threshold' },
-  { key:'sdck6b',   max:1,    def:0,   label:'sdck6b',   desc:'6-bit threshold DAC clock',                                  group:'Threshold' },
+  { key:'sdt',      max:1023, def:300, label:'sdt',      desc:'Coarse threshold DAC (0–1023)', group:'Threshold' },
+  { key:'sdcks',    max:1,    def:0,   label:'sdcks',    desc:'Dual clock edge serialized data', group:'Readout' },
+  { key:'sdcka',    max:1,    def:0,   label:'sdcka',    desc:'Dual clock edge serialized ART', group:'Readout' },
+  { key:'sdck6b',   max:1,    def:0,   label:'sdck6b',   desc:'Dual clock edge serialized 6-bit output', group:'Readout' },
   // Test Pulse
-  { key:'sdp10',    max:1023, def:300, label:'sdp10',    desc:'Test pulse DAC amplitude (0–1023)',                          group:'Test Pulse' },
-  { key:'sdp',      max:1,    def:0,   label:'sdp',      desc:'Test pulse polarity (0=positive)',                           group:'Test Pulse' },
-  { key:'sp',       max:1,    def:0,   label:'sp',       desc:'Test pulse enable to pads',                                  group:'Test Pulse' },
-  { key:'stpp',     max:1,    def:0,   label:'stpp',     desc:'Test pulse to pad',                                          group:'Test Pulse' },
+  { key:'sdp10',    max:1023, def:300, label:'sdp10',    desc:'Test pulse DAC (0–1023)', group:'Test Pulse' },
+  { key:'sdp',      max:1,    def:0,   label:'sdp',      desc:'Disable-at-peak', group:'Signal' },
+  { key:'sp',       max:1,    def:0,   label:'sp',       desc:'Input charge polarity', group:'Signal' },
+  { key:'stpp',     max:1,    def:0,   label:'stpp',     desc:'Test pulse to pad', group:'Readout' },
   // ADC
-  { key:'s10b',     max:1,    def:1,   label:'s10b',     desc:'10-bit ADC enable',                                          group:'ADC' },
-  { key:'s8b',      max:1,    def:1,   label:'s8b',      desc:'8-bit ADC enable',                                           group:'ADC' },
-  { key:'s6b',      max:1,    def:0,   label:'s6b',      desc:'6-bit ADC enable',                                           group:'ADC' },
-  { key:'s32',      max:1,    def:0,   label:'s32',      desc:'32-sample average mode',                                     group:'ADC' },
+  { key:'s10b',     max:1,    def:1,   label:'s10b',     desc:'High resolution ADCs (10/8-bit) enable', group:'ADC' },
+  { key:'s8b',      max:1,    def:1,   label:'s8b',      desc:'8-bit ADC conversion mode', group:'ADC' },
+  { key:'s6b',      max:1,    def:0,   label:'s6b',      desc:'6-bit ADC enable', group:'ADC' },
+  { key:'s32',      max:1,    def:0,   label:'s32',      desc:'Skip channels 16–47 and make 15 and 48 neighbours', group:'Readout' },
   { key:'sc10b',    max:3,    def:3,   label:'sc10b',    desc:'10b ADC clock: 0=200+120ns, 1=200+60ns(MSB), 2=200+60ns(LSB), 3=200ns', group:'ADC' },
-  { key:'sc8b',     max:3,    def:3,   label:'sc8b',     desc:'8b ADC clock: 0=100+120ns, 1=100+60ns(MSB), 2=100+60ns(LSB), 3=100ns',  group:'ADC' },
-  { key:'sc6b',     max:1,    def:0,   label:'sc6b',     desc:'6-bit ADC clock',                                            group:'ADC' },
-  { key:'stot',     max:1,    def:0,   label:'stot',     desc:'Time-over-threshold mode',                                   group:'ADC' },
-  { key:'sttt',     max:1,    def:0,   label:'sttt',     desc:'ToT threshold crossing',                                     group:'ADC' },
+  { key:'sc8b',     max:3,    def:3,   label:'sc8b',     desc:'8b ADC clock: 0=100+120ns, 1=100+60ns(MSB), 2=100+60ns(LSB), 3=100ns', group:'ADC' },
+  { key:'sc6b',     max:7,    def:0,   label:'sc6b',     desc:'6-bit ADC clock', group:'ADC' },
+  { key:'stot',     max:1,    def:0,   label:'stot',     desc:'Time-over-threshold mode', group:'ADC' },
+  { key:'sttt',     max:1,    def:0,   label:'sttt',     desc:'ToT threshold crossing', group:'ADC' },
   // Monitor
   { key:'sm5_sm0',  max:67,   def:67,  label:'sm5_sm0',  desc:'Monitor: 0–63=channel, 64=Pulser DAC, 65=Threshold DAC, 66=Bandgap, 67=Temp sensor', group:'Monitor' },
-  { key:'scmx',     max:1,    def:0,   label:'scmx',     desc:'Channel monitor enable (auto-set by sm5_sm0)',               group:'Monitor' },
-  { key:'sbmx',     max:1,    def:0,   label:'sbmx',     desc:'Monitor bandwidth select',                                   group:'Monitor' },
-  { key:'sbft',     max:1,    def:0,   label:'sbft',     desc:'Monitor filter bypass (top)',                                group:'Monitor' },
-  { key:'sbfp',     max:1,    def:0,   label:'sbfp',     desc:'Monitor filter bypass (peak)',                               group:'Monitor' },
-  { key:'sbfm',     max:1,    def:1,   label:'sbfm',     desc:'Monitor filter bypass (main)',                               group:'Monitor' },
-  { key:'slg',      max:1,    def:0,   label:'slg',       desc:'Leakage current monitor',                                   group:'Monitor' },
-  { key:'srat',     max:1,    def:0,   label:'srat',     desc:'Neighbour-trigger readout',                                  group:'Monitor' },
+  { key:'sbmx',     max:1,    def:0,   label:'sbmx',     desc:'Route analog monitor to PDO output', group:'Monitor' },
+  { key:'sbft',     max:1,    def:0,   label:'sbft',     desc:'Analog output buffer: enable TDO', group:'Monitor' },
+  { key:'sbfp',     max:1,    def:0,   label:'sbfp',     desc:'Analog output buffer: enable PDO', group:'Monitor' },
+  { key:'sbfm',     max:1,    def:1,   label:'sbfm',     desc:'Analog output buffer: enable MO', group:'Monitor' },
+  { key:'slg',      max:1,    def:0,   label:'slg',       desc:'Leakage current disable (0 = enabled)', group:'Signal' },
+  { key:'srat',     max:1,    def:0,   label:'srat',     desc:'Timing ramp at threshold', group:'Signal' },
   // Readout
-  { key:'sfrst',    max:1,    def:0,   label:'sfrst',    desc:'FIFO reset',                                                 group:'Readout' },
-  { key:'stcr',     max:1,    def:0,   label:'stcr',     desc:'Test clock reset',                                           group:'Readout' },
-  { key:'sdrv',     max:1,    def:0,   label:'sdrv',     desc:'Driver strength',                                            group:'Readout' },
-  { key:'ssart',    max:1,    def:0,   label:'ssart',    desc:'Serial ART readout',                                         group:'Readout' },
-  { key:'srec',     max:1,    def:0,   label:'srec',     desc:'Serial receive',                                             group:'Readout' },
-  { key:'stlc',     max:1,    def:0,   label:'stlc',     desc:'TTC L0 command',                                             group:'Readout' },
+  { key:'sfrst',    max:1,    def:0,   label:'sfrst',    desc:'FIFO reset', group:'Readout' },
+  { key:'stcr',     max:1,    def:0,   label:'stcr',     desc:'Auto-reset at the end of the ramp, if no stop occurs', group:'Signal' },
+  { key:'sdrv',     max:1,    def:0,   label:'sdrv',     desc:'Driver strength', group:'Readout' },
+  { key:'ssart',    max:1,    def:0,   label:'ssart',    desc:'ART flag synchronization (trail to next trail)', group:'Readout' },
+  { key:'srec',     max:1,    def:0,   label:'srec',     desc:'Fast recovery from high charge', group:'Signal' },
+  { key:'stlc',     max:1,    def:0,   label:'stlc',     desc:'Mild tail cancellation (overrides sbip)', group:'Signal' },
   // Trigger
-  { key:'sL0enaV',  max:1,    def:0,   label:'sL0enaV',  desc:'L0 enable for VMM',                                         group:'Trigger' },
-  { key:'slh',      max:1,    def:0,   label:'slh',      desc:'L0 latency hold',                                            group:'Trigger' },
-  { key:'slxh',     max:1,    def:0,   label:'slxh',     desc:'L0 extended hold',                                           group:'Trigger' },
-  { key:'stgc',     max:1,    def:0,   label:'stgc',     desc:'sTGC mode enable',                                           group:'Trigger' },
+  { key:'sL0enaV',  max:1,    def:0,   label:'sL0enaV',  desc:'L0 enable for VMM', group:'Trigger' },
+  { key:'slh',      max:1,    def:0,   label:'slh',      desc:'Input bias current 15 nA instead of 1 nA', group:'Signal' },
+  { key:'slxh',     max:1,    def:0,   label:'slxh',     desc:'Input bias current 300 nA instead of 1 nA', group:'Signal' },
+  { key:'stgc',     max:1,    def:0,   label:'stgc',     desc:'Extreme charge handling compensation', group:'Signal' },
   // Control
-  { key:'reset1',   max:1,    def:0,   label:'reset1',   desc:'Soft reset 1',                                               group:'Control' },
-  { key:'reset2',   max:1,    def:0,   label:'reset2',   desc:'Soft reset 2',                                               group:'Control' },
-  // LVDS
-  { key:'slvs',     max:1,    def:0,   label:'slvs',     desc:'LVDS driver enable',                                         group:'LVDS' },
-  { key:'slvsbc',   max:1,    def:0,   label:'slvsbc',   desc:'LVDS bunch-crossing clock',                                  group:'LVDS' },
-  { key:'slvstp',   max:1,    def:0,   label:'slvstp',   desc:'LVDS test pulse',                                            group:'LVDS' },
-  { key:'slvstk',   max:1,    def:0,   label:'slvstk',   desc:'LVDS token clock',                                           group:'LVDS' },
-  { key:'slvsdt',   max:1,    def:0,   label:'slvsdt',   desc:'LVDS data',                                                  group:'LVDS' },
-  { key:'slvsart',  max:1,    def:0,   label:'slvsart',  desc:'LVDS ART',                                                   group:'LVDS' },
-  { key:'slvstki',  max:1,    def:0,   label:'slvstki',  desc:'LVDS token clock input',                                     group:'LVDS' },
-  { key:'slvsena',  max:1,    def:0,   label:'slvsena',  desc:'LVDS enable',                                                group:'LVDS' },
-  { key:'slvs6b',   max:1,    def:0,   label:'slvs6b',   desc:'LVDS 6-bit mode',                                            group:'LVDS' },
+  { key:'reset1',   max:1,    def:0,   label:'reset1',   desc:'Soft reset 1', group:'Control' },
+  { key:'reset2',   max:1,    def:0,   label:'reset2',   desc:'Soft reset 2', group:'Control' },
+  // SLVS
+  { key:'slvs',     max:1,    def:0,   label:'slvs',     desc:'SLVS driver enable', group:'SLVS' },
+  { key:'slvsbc',   max:1,    def:0,   label:'slvsbc',   desc:'SLVS 100 Ω termination on ckbc', group:'SLVS' },
+  { key:'slvstp',   max:1,    def:0,   label:'slvstp',   desc:'SLVS 100 Ω termination on cktp', group:'SLVS' },
+  { key:'slvstk',   max:1,    def:0,   label:'slvstk',   desc:'SLVS 100 Ω termination on cktk', group:'SLVS' },
+  { key:'slvsdt',   max:1,    def:0,   label:'slvsdt',   desc:'SLVS 100 Ω termination on ckdt', group:'SLVS' },
+  { key:'slvsart',  max:1,    def:0,   label:'slvsart',  desc:'SLVS 100 Ω termination on ckart', group:'SLVS' },
+  { key:'slvstki',  max:1,    def:0,   label:'slvstki',  desc:'SLVS 100 Ω termination on cktki', group:'SLVS' },
+  { key:'slvsena',  max:1,    def:0,   label:'slvsena',  desc:'SLVS 100 Ω termination on ckena', group:'SLVS' },
+  { key:'slvs6b',   max:1,    def:0,   label:'slvs6b',   desc:'SLVS 100 Ω termination on ck6b', group:'SLVS' },
   // L0 Window (GReg2)
-  { key:'nskipm_i',  max:1,    def:0,  label:'nskipm_i',  desc:'Skip mode enable',                                         group:'L0 Window' },
-  { key:'sL0cktest', max:1,    def:0,  label:'sL0cktest', desc:'L0 clock test',                                            group:'L0 Window' },
-  { key:'sL0dckinv', max:1,    def:0,  label:'sL0dckinv', desc:'L0 data clock invert',                                     group:'L0 Window' },
-  { key:'sL0ckinv',  max:1,    def:0,  label:'sL0ckinv',  desc:'L0 clock invert',                                          group:'L0 Window' },
-  { key:'sL0ena',    max:1,    def:0,  label:'sL0ena',    desc:'L0 window enable',                                         group:'L0 Window' },
-  { key:'truncate_i',max:63,   def:0,  label:'truncate_i',desc:'L0 truncate (0–63)',                                       group:'L0 Window' },
-  { key:'nskip_i',   max:127,  def:0,  label:'nskip_i',   desc:'L0 skip count (0–127)',                                    group:'L0 Window' },
-  { key:'window_i',  max:7,    def:0,  label:'window_i',  desc:'L0 window size (0–7)',                                     group:'L0 Window' },
-  { key:'rollover_i',max:4095, def:0,  label:'rollover_i',desc:'BCID rollover (0–4095)',                                   group:'L0 Window' },
-  { key:'L0offset_i',max:4095, def:0,  label:'L0offset_i',desc:'L0 BC offset (0–4095)',                                    group:'L0 Window' },
-  { key:'offset_i',  max:4095, def:0,  label:'offset_i',  desc:'BCID channel-tag offset (0–4095)',                         group:'L0 Window' },
+  { key:'nskipm_i',  max:1,    def:0,  label:'nskipm_i',  desc:'Magic number on BCID (0xFE8)', group:'L0 Window' },
+  { key:'sL0cktest', max:1,    def:0,  label:'sL0cktest', desc:'L0 clock test', group:'L0 Window' },
+  { key:'sL0dckinv', max:1,    def:0,  label:'sL0dckinv', desc:'Invert DCK', group:'L0 Window' },
+  { key:'sL0ckinv',  max:1,    def:0,  label:'sL0ckinv',  desc:'Invert BCCLK', group:'L0 Window' },
+  { key:'sL0ena',    max:1,    def:0,  label:'sL0ena',    desc:'L0 window enable', group:'L0 Window' },
+  { key:'truncate_i',max:63,   def:0,  label:'truncate_i',desc:'L0 truncate (0–63)', group:'L0 Window' },
+  { key:'nskip_i',   max:127,  def:0,  label:'nskip_i',   desc:'L0 skip count (0–127)', group:'L0 Window' },
+  { key:'window_i',  max:7,    def:0,  label:'window_i',  desc:'L0 window size (0–7)', group:'L0 Window' },
+  { key:'rollover_i',max:4095, def:0,  label:'rollover_i',desc:'BCID rollover (0–4095)', group:'L0 Window' },
+  { key:'L0offset_i',max:4095, def:0,  label:'L0offset_i',desc:'L0 BC offset (0–4095)', group:'L0 Window' },
+  { key:'offset_i',  max:4095, def:0,  label:'offset_i',  desc:'BCID channel-tag offset (0–4095)', group:'L0 Window' },
 ];
 
 // Channel register metadata — ALL fields are number spinboxes (matching vmmsc spinbox UI)
@@ -107,6 +106,9 @@ const FEC_FIELDS = [
   { key:'tp_offset',          label:'tp_offset',         type:'number', max:65535, title:'TP offset (ns)' },
   { key:'tp_latency',         label:'tp_latency',        type:'number', max:65535, title:'TP latency' },
   { key:'tp_number',          label:'tp_number',         type:'number', max:65535, title:'TP pulses per ACQ cycle' },
+  { key:'trgin_invert',       label:'trgin_invert',      type:'number', max:2,     title:'Trigger input: 0 = off, 1 = positive, 2 = negative polarity' },
+  { key:'trgout_invert',      label:'trgout_invert',     type:'number', max:2,     title:'Trigger output: 0 = off, 1 = positive, 2 = negative polarity' },
+  { key:'trgout_time',        label:'trgout_time',       type:'number', max:4096,  title:'Trigger output time: 0 = follow trigger input, n = generate at n-1' },
 ];
 
 const HYBRID_FIELDS = [
@@ -117,7 +119,7 @@ const HYBRID_FIELDS = [
 ];
 
 const VMM_GLOBAL_GROUP_ORDER = [
-  'Signal','Threshold','Test Pulse','ADC','Monitor','Readout','Trigger','Control','LVDS','L0 Window'
+  'Signal','Threshold','Test Pulse','ADC','Monitor','Readout','Trigger','Control','SLVS','L0 Window'
 ];
 
 // ── Default constructors ──────────────────────────────────────────────────────
@@ -146,13 +148,17 @@ function defaultHybrid(idx) {
   };
 }
 
+// Not part of vmmsc config files; added when a file is loaded
+const TRIGGER_DEFAULTS = { trgin_invert: 0, trgout_invert: 0, trgout_time: 0 };
+
 function defaultFec(idx) {
   return {
     fec: idx, fen: 0, ring: 0, description: '',
     ip_fec: `10.0.0.${2 + idx}`, ip_daq: '10.0.0.3',
     debug_data_format: 0,
-    latency_reset: 47, latency_data_max: 4087, latency_data_error: 0,
-    tp_offset: 1000, tp_offset_first: 0, tp_latency: 65, tp_number: 1,
+    latency_reset: 47, latency_data_max: 4087, latency_data_error: 8,
+    tp_offset: 1000, tp_offset_first: 100, tp_latency: 65, tp_number: 1,
+    ...TRIGGER_DEFAULTS,
     hybrids: [defaultHybrid(0)],
   };
 }
@@ -163,40 +169,34 @@ async function loadFileList() {
   const sel = document.getElementById('cfg-file-select');
   try {
     const files = await apiGet('/api/config/list');
-    sel.innerHTML = '<option value="">— select config —</option>' +
-      files.map(f => `<option value="${f}">${f}</option>`).join('');
+    sel.replaceChildren(new Option('— select config —', ''), ...files.map(f => new Option(f, f)));
     if (App.configFile) sel.value = App.configFile;
   } catch(e) { toast('Failed to list configs: ' + e.message, 'err'); }
 }
 
-function _unlockControls() {
-  ['cfg-save-btn','cfg-saveas-btn','fec-ping-btn','fec-config-btn','fec-reset-btn','i2c-read-btn']
-    .forEach(id => { const el = document.getElementById(id); if (el) el.disabled = false; });
-  App.hybStates = {};
-  if (typeof renderFecRack    === 'function') renderFecRack();
-  if (typeof renderHybridArea === 'function') renderHybridArea();
-}
-
 document.getElementById('cfg-load-btn').addEventListener('click', async () => {
-  const file = document.getElementById('cfg-file-select').value;
-  if (!file) return toast('Select a config file first', 'err');
+  const filename = document.getElementById('cfg-file-select').value;
+  if (!filename) return toast('Select a config file first', 'err');
+  if (App.config && configEdited() && !confirm('Discard the changes that were not sent or saved?')) return;
   try {
-    App.config = await apiGet('/api/config/' + encodeURIComponent(file));
-    App.configFile = file;
-    _migrateGlobals();
-    renderTree();
-    _unlockControls();
-    toast('Loaded ' + file);
+    await ownConfigChange(async () => {
+      _adoptConfig(await apiPost('/api/config/load', { filename }));
+      await syncConfig();       // registers missing in the file were added
+    });
+    toast('Loaded ' + filename);
   } catch(e) { toast('Load failed: ' + e.message, 'err'); }
 });
 
-document.getElementById('cfg-new-btn').addEventListener('click', () => {
-  App.config = { fecs: [defaultFec(0)] };
-  App.configFile = 'new_config.json';
-  document.getElementById('cfg-file-select').value = '';
-  renderTree();
-  _unlockControls();
-  toast('New default config — save before use');
+document.getElementById('cfg-new-btn').addEventListener('click', async () => {
+  if (App.config && configEdited() && !confirm('Discard the changes that were not sent or saved?')) return;
+  try {
+    const config = { fecs: [defaultFec(0)] };
+    await ownConfigChange(async () => {
+      const r = await apiPut('/api/config/active', { config, name: 'new_config.json' });
+      _adoptConfig({ config, ...r });
+    });
+    toast('New default config — set the IP addresses and save');
+  } catch(e) { toast(e.message, 'err'); }
 });
 
 document.getElementById('cfg-save-btn').addEventListener('click',   () => saveConfig(App.configFile));
@@ -209,7 +209,8 @@ document.getElementById('cfg-reload-list').addEventListener('click', loadFileLis
 async function saveConfig(filename) {
   if (!App.config) return;
   try {
-    await apiPost('/api/config/save', { filename, data: App.config, backup: true });
+    await syncConfig();
+    await apiPost('/api/config/save', { filename, backup: true });
     App.configFile = filename;
     await loadFileList();
     document.getElementById('cfg-file-select').value = filename;
@@ -222,6 +223,7 @@ function _migrateGlobals() {
   if (!App.config) return;
   const defs = defaultGlobals();
   for (const fec of App.config.fecs || []) {
+    for (const [k, v] of Object.entries(TRIGGER_DEFAULTS)) fec[k] ??= v;
     for (const hyb of fec.hybrids || []) {
       for (const vk of ['vmm0', 'vmm1']) {
         const vmm = hyb[vk];
@@ -238,7 +240,7 @@ function _migrateGlobals() {
 
 let _activeFecTab = 0;
 const _activeHybTab = {};    // fi → hybridId
-const _collapsedGrp = new Set(['LVDS', 'L0 Window', 'Control']);  // start collapsed
+const _collapsedGrp = new Set(['SLVS', 'L0 Window', 'Control']);  // start collapsed
 const _chExpanded   = {};    // "fi:hi:vk" → bool
 
 // ── Main render ───────────────────────────────────────────────────────────────
@@ -324,6 +326,7 @@ function makeFecSettings(fec, fi) {
     if (!(f.key in fec)) return;
     const { row, inp } = _regRow(f.label, f.title);
     inp.type = f.type === 'text' ? 'text' : 'number';
+    if (f.type === 'text') inp.style.width = '116px';
     if (f.type === 'number') { inp.min = 0; inp.max = f.max || 65535; inp.step = 1; }
     inp.value = fec[f.key];
     inp.addEventListener('change', () => {

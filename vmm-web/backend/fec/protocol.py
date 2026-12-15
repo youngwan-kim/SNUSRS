@@ -78,24 +78,45 @@ def build_acq_off(counter: int, ch_map: int) -> bytes:
     return _vmmapp_header(counter, ch_map) + _pairs_body([(15, 0)])
 
 
+def trigger_words(params: dict) -> tuple[int, int, int]:
+    """
+    (trg_on_off, trg_invert, trgout_time) as in FECConfigModule::ConfigFEC.
+    trgin_invert / trgout_invert: 0 = off, 1 = positive, 2 = negative polarity.
+    trgout_time: 0 = follow trigger input, n = generate trigger at n-1.
+    """
+    trgin  = int(params.get("trgin_invert", 0))
+    trgout = int(params.get("trgout_invert", 0))
+    time   = int(params.get("trgout_time", 0))
+    in_on, out_on = int(trgin > 0), int(trgout > 0)
+    invert = max(trgin - 1, 0) + 2 * max(trgout - 1, 0) + 4 * out_on
+    return in_on + 2 * out_on, invert, max(time - 1, 0)
+
+
+def parse_link_status(reply: bytes) -> list[int]:
+    """
+    Link state of the 8 hybrids. The status word holds one hex digit per hybrid, hybrid 0 lowest.
+    vmmsc treats 3, 4 and 5 as linked and 0–2 as not linked.
+    """
+    word = struct.unpack_from(">I", reply, 20)[0]
+    return [(word >> (4 * n)) & 0xF for n in range(8)]
+
+
 def build_config_fec(counter: int, ch_map: int, params: dict) -> bytes:
     """ConfigFEC → VMMAPP port.  params keys match JSON config FEC fields."""
-    trgout_time = params.get("trgout_time", 0)
-    if trgout_time > 0:
-        trgout_time -= 1
+    trg_on_off, trg_invert, trgout_time = trigger_words(params)
     pairs = [
         (1,  params.get("debug_data_format", 0)),
         (2,  params.get("latency_reset", 47)),
         (3,  params.get("latency_data_max", 4087)),
-        (4,  params.get("latency_data_error", 0)),
-        (5,  0),   # trg_on_off (trigger I/O disabled by default)
+        (4,  params.get("latency_data_error", 8)),
+        (5,  trg_on_off),
         (7,  0),
         (8,  ch_map),
-        (9,  params.get("tp_offset_first", 0)),
+        (9,  params.get("tp_offset_first", 100)),
         (10, params.get("tp_offset", 1000)),
         (11, params.get("tp_latency", 65)),
         (12, params.get("tp_number", 1)),
-        (13, 0),   # trg_invert
+        (13, trg_invert),
         (14, trgout_time),
     ]
     return _vmmapp_header(counter, ch_map) + _pairs_body(pairs)
@@ -172,6 +193,30 @@ def build_link_status(counter: int, ch_map: int) -> bytes:
         + _pack_u32(0)
         + _pack_u32(16)
     )
+
+
+SYSTEM_REGISTERS = (0, 1, 2, 3, 10)  # firmware, MAC vendor, MAC device, FEC IP, DAQ IP
+
+
+def build_read_system(counter: int, ch_map: int) -> bytes:
+    """Read the FEC system registers → FEC port (FECConfigModule::ReadSystemRegisters)."""
+    return (
+        _vmmapp_read_header(counter, ch_map)
+        + _pack_u32(0)
+        + b"".join(_pack_u32(r) for r in SYSTEM_REGISTERS)
+    )
+
+
+def _ip(value: int) -> str:
+    return ".".join(str(value >> s & 0xFF) for s in (24, 16, 8, 0))
+
+
+def parse_system(reply: bytes) -> dict:
+    """The reply holds (address, value) pairs after 16 bytes, in the order of the request."""
+    values = [struct.unpack_from(">I", reply, 20 + 8 * i)[0] for i in range(len(SYSTEM_REGISTERS))]
+    return {"firmware": f"{values[0]:08x}",
+            "mac": f"{values[1] & 0xFFFFFF:06x}{values[2] & 0xFFFFFF:06x}",
+            "ip": _ip(values[3]), "daq_ip": _ip(values[4])}
 
 
 def compute_ch_map(hybrids: list) -> int:

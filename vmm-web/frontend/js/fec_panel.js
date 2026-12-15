@@ -1,96 +1,21 @@
-// ── FEC Control panel ────────────────────────────────────────────────────────
+// ── Front-end buttons, status bar and the state of the controls ─────────────
 
-// Hybrid state store keyed by "ip:hybIdx"
-// States: 'unknown' | 'linked' | 'error' | 'cfg' | 'acq'
-App.hybStates = {};
-
-function _hybKey(ip, hybIdx) { return `${ip}:${hybIdx}`; }
+// Hybrid states come from the server: 'unknown' | 'linked' | 'error' | 'cfg' | 'acq'
+const _fecState = fec => App.state?.fecs?.[fec.fec];
+const _hybState = (fec, hybrid) => _fecState(fec)?.hybrids?.[hybrid] || 'unknown';
 
 function _stateIcon(state) {
   return { unknown: '—', linked: '↑', error: '✗', cfg: '✓', acq: '●' }[state] || '—';
 }
 
-function _makeHybSlot(hybIdx, state, large) {
+function _makeHybSlot(hybIdx, state) {
   const el = document.createElement('div');
   el.className = `hyb-slot ${state}`;
   el.title = `Hybrid ${hybIdx} — ${state}`;
-  if (large) {
-    el.style.width = '38px';
-    el.style.height = '38px';
-  }
   el.innerHTML =
     `<span class="slot-ic">${_stateIcon(state)}</span>` +
     `<span class="slot-idx">H${hybIdx}</span>`;
   return el;
-}
-
-// ── Full rack diagram (FEC Control page) ─────────────────────────────────────
-
-function renderFecRack() {
-  const rack = document.getElementById('fec-rack');
-  if (!rack) return;
-  rack.innerHTML = '';
-
-  if (!App.config || !App.config.fecs || !App.config.fecs.length) {
-    rack.innerHTML = '<p style="color:var(--text-dim);font-size:.82rem">Load a config to see FEC status.</p>';
-    return;
-  }
-
-  for (const fec of App.config.fecs) {
-    const card = document.createElement('div');
-    card.className = 'fec-card';
-
-    // Card header: ping dot + FEC label + IP
-    const hdr = document.createElement('div');
-    hdr.className = 'fec-card-header';
-
-    const dot = document.createElement('div');
-    dot.className = 'fec-ping-dot';
-    dot.id = `ping-dot-${fec.ip_fec.replace(/\./g, '-')}`;
-
-    const idSpan = document.createElement('span');
-    idSpan.className = 'fec-card-id';
-    idSpan.textContent = `FEC ${fec.fec}`;
-
-    const ipSpan = document.createElement('span');
-    ipSpan.className = 'fec-card-ip';
-    ipSpan.textContent = fec.ip_fec;
-
-    hdr.appendChild(dot);
-    hdr.appendChild(idSpan);
-    hdr.appendChild(ipSpan);
-    card.appendChild(hdr);
-
-    // 8 hybrid slots (H0–H7)
-    const configuredIds = new Set((fec.hybrids || []).map(h => h.hybrid));
-    const strip = document.createElement('div');
-    strip.className = 'hyb-strip';
-
-    for (let hi = 0; hi < 8; hi++) {
-      if (!configuredIds.has(hi)) {
-        const slot = _makeHybSlot(hi, 'unknown', true);
-        slot.style.opacity = '.2';
-        strip.appendChild(slot);
-      } else {
-        const state = App.hybStates[_hybKey(fec.ip_fec, hi)] || 'unknown';
-        strip.appendChild(_makeHybSlot(hi, state, true));
-      }
-    }
-
-    // Index labels row below slots
-    const labelRow = document.createElement('div');
-    labelRow.style.cssText = 'display:flex;gap:3px;';
-    for (let hi = 0; hi < 8; hi++) {
-      const lbl = document.createElement('div');
-      lbl.className = 'hyb-slot-label';
-      lbl.style.width = '38px';
-      lbl.textContent = configuredIds.has(hi) ? '' : '';
-      labelRow.appendChild(lbl);
-    }
-
-    card.appendChild(strip);
-    rack.appendChild(card);
-  }
 }
 
 // ── Mini hybrid strip in status bar ─────────────────────────────────────────
@@ -101,7 +26,7 @@ function renderHybridArea() {
   area.innerHTML = '';
 
   if (!App.config || !App.config.fecs || !App.config.fecs.length) {
-    area.innerHTML = '<span style="font-size:.72rem;color:var(--text-dim);font-style:italic">no config</span>';
+    area.innerHTML = 'no configuration';
     return;
   }
 
@@ -117,128 +42,102 @@ function renderHybridArea() {
     strip.className = 'hyb-strip';
 
     for (const hyb of (fec.hybrids || [])) {
-      const state = App.hybStates[_hybKey(fec.ip_fec, hyb.hybrid)] || 'unknown';
-      strip.appendChild(_makeHybSlot(hyb.hybrid, state, false));
+      const state = _hybState(fec, hyb.hybrid);
+      strip.appendChild(_makeHybSlot(hyb.hybrid, state));
     }
 
     group.appendChild(lbl);
     group.appendChild(strip);
     area.appendChild(group);
-
-    // Separator between FECs
-    if (fec !== App.config.fecs[App.config.fecs.length - 1]) {
-      const sep = document.createElement('div');
-      sep.style.cssText = 'width:1px;height:26px;background:var(--border);margin:0 2px;align-self:flex-end;';
-      area.appendChild(sep);
-    }
   }
 }
 
-// ── State helpers ────────────────────────────────────────────────────────────
+// ── State from the server ────────────────────────────────────────────────────
 
-function setAllHybridState(state) {
-  if (!App.config || !App.config.fecs) return;
-  for (const fec of App.config.fecs) {
-    for (const hyb of (fec.hybrids || [])) {
-      App.hybStates[_hybKey(fec.ip_fec, hyb.hybrid)] = state;
-    }
-  }
-  renderFecRack();
+function renderState(state) {
+  App.acqRunning = state.acq_running;
+  const run = state.run, loaded = state.revision > 0, mine = hasControl();
+  const expert = document.getElementById('expert-chk').checked;
+  const busy = state.busy === 'housekeeping' ? null : state.busy;    // a short read, not worth showing
+  const free = mine && loaded && !state.busy;
+  const manual = free && !run.active && !run.message;     // would disturb a run
+  const enable = (id, on) => { document.getElementById(id).disabled = !on; };
+  enable('fec-ping-btn', free);
+  enable('fec-link-btn', free);
+  enable('fec-config-btn', manual && !state.acq_running);
+  enable('fec-reset-btn', manual && expert && !state.acq_running);
+  enable('acq-start-btn', manual && expert && state.configured && !state.acq_running);
+  // never hidden behind the expert switch while acquisition is on
+  enable('acq-stop-btn', mine && loaded && !run.active && (state.acq_running || expert));
+  enable('mon-reset-btn', manual);
+  enable('cfg-load-btn', mine && !run.active && !run.message);
+  enable('cfg-new-btn', mine && !run.active && !run.message);
+  enable('cfg-save-btn', mine && loaded);
+  enable('cfg-saveas-btn', mine && loaded);
+  enable('server-stop-btn', mine && App.local && !run.active);
+
+  const pill = document.getElementById('header-status');
+  const alarm = state.housekeeping?.blocking;
+  pill.textContent = run.message ? 'ERROR' : run.active ? `RUN ${run.run}` + (alarm ? ' — ALARM' : '')
+    : alarm ? 'ALARM' : busy ? busy.toUpperCase() : state.acq_running ? 'ACQ ON' : 'IDLE';
+  pill.className = 'status-pill ' + (run.message || alarm ? 'err' : state.acq_running ? 'acq' : 'idle');
+  document.title = (run.active ? `Run ${run.run} — ` : run.message ? 'ERROR — ' : '') + 'SNUSRS DAQ Control';
+  document.getElementById('status-config').textContent = !loaded ? 'No configuration'
+    : `${state.config_name} — ${state.configured ? 'sent to the FECs' : 'not sent to the FECs yet'}`;
+  document.getElementById('stat-disk').textContent =
+    run.file_bytes == null ? '—' : `${formatBytes(run.write_rate)}/s`;
+  document.getElementById('stat-free').textContent = formatBytes(run.disk_free);
+  const left = document.getElementById('stat-left');
+  left.textContent = run.time_left_s == null ? '—' : formatTimeLeft(run.time_left_s);
+  left.classList.toggle('hk-warn', run.time_left_s != null && run.time_left_s < 3600);
+  if (state.stats) updateAcqStats(state.stats);
+  renderRun(state, enable);
+  renderCalibState(state, enable);
+  renderHousekeeping(state, enable);
+  renderTools(state, enable);
+  renderChannelCheck(state, enable);
+  enable('strip-save', hasControl());
+  renderNotify(state, enable);
+  renderSaved(state, enable);
+  enable('cfgh-restore-btn', mine && !run.active && !run.message && !state.acq_running && !busy
+         && /^(history|run):/.test(document.getElementById('cfgh-a').value));
   renderHybridArea();
+  renderControl(state);
 }
 
-function _setFecHybridState(ip, state) {
-  if (!App.config || !App.config.fecs) return;
-  const fec = App.config.fecs.find(f => f.ip_fec === ip);
-  if (!fec) return;
-  for (const hyb of (fec.hybrids || [])) {
-    App.hybStates[_hybKey(ip, hyb.hybrid)] = state;
+document.getElementById('expert-chk').addEventListener('change', () => { if (App.state) renderState(App.state); });
+
+// Called when another configuration becomes the local copy
+function onConfigReplaced() {
+  document.getElementById('cfg-file-select').value = App.configFile || '';
+  renderTree();
+  refreshCalibVmms();
+  renderChMap();
+  renderHybridArea();
+  if (App.state) renderHousekeeping(App.state, (id, on) => { document.getElementById(id).disabled = !on; });
+}
+
+// ── Buttons ──────────────────────────────────────────────────────────────────
+// Details of every command appear in the log.
+
+async function fecCommand(path, done, failed) {
+  try {
+    if (!App.acqRunning && !App.state.run.active && !App.state.run.message) await syncConfig();
+    const r = await apiPost(path);
+    toast(r.ok ? done : failed, r.ok ? 'ok' : 'err');
+    return r;
+  } catch (e) {
+    toast(e.message, 'err');
+    return null;
   }
 }
 
-function _setFecPingDot(ip, ok) {
-  const dot = document.getElementById(`ping-dot-${ip.replace(/\./g, '-')}`);
-  if (dot) { dot.className = `fec-ping-dot ${ok ? 'ok' : 'err'}`; }
-}
-
-// ── Buttons ───────────────────────────────────────────────────────────────────
-
-function fecCfgList() {
-  if (!App.config || !App.config.fecs) return [];
-  return App.config.fecs;
-}
-
-document.getElementById('fec-ping-btn').addEventListener('click', async () => {
-  const fecs = fecCfgList();
-  if (!fecs.length) return toast('Load a config first', 'err');
-
-  await Promise.all(fecs.map(async fec => {
-    try {
-      const r = await apiPost('/api/fec/ping', { fec_cfg: fec });
-      _setFecPingDot(fec.ip_fec, r.ok);
-    } catch(e) {
-      _setFecPingDot(fec.ip_fec, false);
-    }
-  }));
-
-  renderFecRack();
-  renderHybridArea();
-  toast('Ping complete');
-});
-
-document.getElementById('fec-config-btn').addEventListener('click', async () => {
-  const fecs = fecCfgList();
-  if (!fecs.length) return toast('Load a config first', 'err');
-
-  let allOk = true;
-  for (const fec of fecs) {
-    try {
-      const r = await apiPost('/api/fec/configure', { fec_cfg: fec, clock_source: 2 });
-      _setFecPingDot(fec.ip_fec, r.ok);
-
-      if (r.ok && r.details) {
-        // Set per-hybrid state from details
-        for (const hyb of (fec.hybrids || [])) {
-          const hi = hyb.hybrid;
-          const hybOk = r.details[`config_hybrid_${hi}`] !== false;
-          const vmm0ok = r.details[`config_vmm_${hi}_0`] !== false;
-          const vmm1ok = r.details[`config_vmm_${hi}_1`] !== false;
-          const state = (hybOk && vmm0ok && vmm1ok) ? 'cfg' : 'error';
-          App.hybStates[_hybKey(fec.ip_fec, hi)] = state;
-        }
-      } else {
-        _setFecHybridState(fec.ip_fec, r.ok ? 'cfg' : 'error');
-      }
-
-      if (!r.ok) allOk = false;
-    } catch(e) {
-      _setFecPingDot(fec.ip_fec, false);
-      _setFecHybridState(fec.ip_fec, 'error');
-      allOk = false;
-    }
-  }
-
-  renderFecRack();
-  renderHybridArea();
-  toast(allOk ? 'FECs configured' : 'Some FECs failed — check status', allOk ? 'ok' : 'err');
-  if (allOk) {
-    document.getElementById('acq-start-btn').disabled = false;
-  }
-});
-
-document.getElementById('fec-reset-btn').addEventListener('click', async () => {
-  if (!confirm('Reset all FECs?')) return;
-  const fecs = fecCfgList();
-
-  await Promise.all(fecs.map(async fec => {
-    try {
-      await apiPost('/api/fec/reset', { fec_cfg: fec });
-    } catch(e) { /* ignore */ }
-    _setFecHybridState(fec.ip_fec, 'unknown');
-    _setFecPingDot(fec.ip_fec, false);
-  }));
-
-  renderFecRack();
-  renderHybridArea();
-  toast('Reset sent');
+document.getElementById('fec-ping-btn').addEventListener('click',
+  () => fecCommand('/api/fec/ping', 'All FECs answer', 'Some FECs do not answer. See the log.'));
+document.getElementById('fec-link-btn').addEventListener('click',
+  () => fecCommand('/api/fec/link_status', 'All hybrids linked', 'Some hybrids are not linked. See the log.'));
+document.getElementById('fec-config-btn').addEventListener('click',
+  () => fecCommand('/api/fec/configure', 'FECs configured', 'Configuration failed. See the log.'));
+document.getElementById('fec-reset-btn').addEventListener('click', () => {
+  if (confirm('Reset all FECs?')) fecCommand('/api/fec/reset', 'Reset sent', 'Reset failed. See the log.');
 });

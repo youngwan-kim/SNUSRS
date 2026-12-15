@@ -3,82 +3,213 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>VMM Slow Control</title>
+  <title>SNUSRS DAQ Control</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
 
-<header>
-  <h1>VMM Slow Control</h1>
-  <span class="subtitle">SRS / VMM3a web interface</span>
-</header>
-
-<!-- Always-visible status bar: status + FEC controls + hybrid indicators + ACQ controls + live stats -->
-<div id="status-bar">
-  <span class="status-pill idle" id="header-status">IDLE</span>
-  <div class="sb-sep"></div>
-  <button id="fec-ping-btn" class="sb-btn" disabled>Ping</button>
-  <button id="fec-config-btn" class="sb-btn primary" disabled>Configure</button>
-  <button id="fec-reset-btn" class="sb-btn" disabled>Reset</button>
-  <div class="sb-sep"></div>
-  <span class="sb-label">Hybrids</span>
-  <div id="sb-hyb-area" style="display:flex;gap:.6rem;align-items:center">
-    <span style="font-size:.72rem;color:var(--text-dim);font-style:italic">no config</span>
-  </div>
-  <div class="sb-sep"></div>
-  <button id="acq-start-btn" class="sb-btn primary" disabled>&#9654; Start</button>
-  <button id="acq-stop-btn" class="sb-btn danger" disabled>&#9632; Stop</button>
-  <div class="sb-sep"></div>
-  <button id="rec-toggle-btn" class="sb-btn">&#9679; Record</button>
-  <!-- push stats to the right -->
-  <div style="flex:1;min-width:0"></div>
-  <div class="sb-sep"></div>
-  <div class="sb-stat">
-    <span class="sb-stat-lbl">Rate</span>
-    <div style="display:flex;align-items:baseline;gap:.25rem">
-      <span class="sb-stat-val" id="stat-rate">—</span>
-      <span class="sb-stat-unit">Hz</span>
+<!-- Menu entries press an existing button (data-click) or open a page (data-page); see menu.js -->
+<div id="menu-bar">
+  <div class="menu">
+    <button>File</button>
+    <div class="menu-items">
+      <button data-click="cfg-new-btn">New default configuration</button>
+      <button data-page="config" data-focus="cfg-file-select">Open configuration…</button>
+      <hr>
+      <button data-click="cfg-save-btn">Save configuration</button>
+      <button data-click="cfg-saveas-btn">Save configuration as…</button>
+      <button data-click="cfg-history-btn">Configuration history and compare…</button>
+      <hr>
+      <button data-click="log-save-btn">Save log…</button>
+      <hr>
+      <button data-click="server-stop-btn">Stop DAQ server…</button>
     </div>
   </div>
-  <div class="sb-sep"></div>
-  <div class="sb-stat">
-    <span class="sb-stat-lbl">Hits</span>
-    <span class="sb-stat-val" id="stat-hits">—</span>
+  <div class="menu">
+    <button>DAQ</button>
+    <div class="menu-items">
+      <button data-click="run-start-btn">Start run</button>
+      <button data-click="run-stop-btn">Stop run</button>
+      <hr>
+      <button data-click="fec-ping-btn">Ping FECs</button>
+      <button data-click="fec-link-btn">Check links</button>
+      <button data-click="fec-config-btn">Configure</button>
+      <button data-click="hk-read-btn">Read temperatures</button>
+      <button data-click="health-btn">Health check (test pulses)</button>
+      <hr>
+      <button data-click="alarm-ack-btn">Acknowledge alarms</button>
+      <button data-click="alarm-settings-btn">Alarm settings…</button>
+      <button data-click="notify-btn">Notifications…</button>
+      <button data-click="proc-settings-btn">Processing (convertFile)…</button>
+      <hr>
+      <button data-click="control-btn">Take or release control…</button>
+    </div>
   </div>
-  <div class="sb-sep"></div>
-  <div class="sb-stat">
-    <span class="sb-stat-lbl">Frames</span>
-    <span class="sb-stat-val" id="stat-frames">—</span>
+  <div class="menu">
+    <button>View</button>
+    <div class="menu-items">
+      <button data-page="run">Run</button>
+      <button data-page="config">Configuration</button>
+      <button data-page="chmap">Channel mask</button>
+      <button data-page="monitor">Live monitor</button>
+      <button data-page="calib">Calibration</button>
+      <button data-page="runs">Run history</button>
+      <hr>
+      <button data-click="cmdlog-btn">Command log…</button>
+      <hr>
+      <button data-click="mon-reset-btn">Reset histograms</button>
+      <button data-click="log-clear-btn">Clear log</button>
+    </div>
   </div>
-  <div class="sb-sep"></div>
-  <div class="sb-stat" id="stat-throughput-block" style="opacity:.35">
-    <span class="sb-stat-lbl">Disk</span>
-    <div style="display:flex;align-items:baseline;gap:.25rem">
-      <span class="sb-stat-val" id="stat-throughput">—</span>
-      <span class="sb-stat-unit" id="stat-throughput-unit">B/s</span>
+  <div class="menu">
+    <button>Help</button>
+    <div class="menu-items">
+      <button data-click="help-btn">How to take data</button>
+      <button data-click="feeds-btn">Status feeds</button>
     </div>
   </div>
 </div>
 
-
 <div class="layout">
+  <aside id="control-panel">
+    <fieldset>
+      <legend>DAQ status</legend>
+      <span class="status-pill idle" id="header-status">IDLE</span>
+      <div id="sb-hyb-area">no configuration</div>
+    </fieldset>
+
+    <fieldset id="alarm-box">
+      <legend>Alarms</legend>
+      <a href="#" id="alarm-summary">No alarms</a>
+      <div class="note" id="notify-summary"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Control</legend>
+      <p id="control-holder">—</p>
+      <div class="button-grid"><button id="control-btn" class="wide">Take control…</button></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Front-end</legend>
+      <div class="button-grid">
+        <button id="fec-ping-btn" disabled>Ping</button>
+        <button id="fec-link-btn" disabled>Check links</button>
+        <button id="fec-config-btn" class="wide" disabled>Configure</button>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Counters</legend>
+      <dl class="counters">
+        <dt>Rate [Hz]</dt><dd id="stat-rate">—</dd>
+        <dt>Hits</dt><dd id="stat-hits">—</dd>
+        <dt>Frames</dt><dd id="stat-frames">—</dd>
+        <dt title="Frames missing from the frame counter sequence">Lost frames</dt><dd id="stat-lost">—</dd>
+        <dt title="Bytes per second written to the subrun file">Writing</dt><dd id="stat-disk">—</dd>
+        <dt>Disk free</dt><dd id="stat-free">—</dd>
+        <dt title="At the present write rate, until only 1 GB is left (then the run stops)">Disk full in</dt><dd id="stat-left">—</dd>
+      </dl>
+    </fieldset>
+
+    <fieldset>
+      <legend>Expert</legend>
+      <label class="check"><input type="checkbox" id="expert-chk"> Enable expert buttons</label>
+      <div class="button-grid">
+        <button id="acq-start-btn" disabled title="Acquisition without recording">Start ACQ</button>
+        <button id="acq-stop-btn" disabled>Stop ACQ</button>
+        <button id="fec-reset-btn" class="wide" disabled>Reset FECs</button>
+      </div>
+    </fieldset>
+  </aside>
+
+  <div id="notebook">
   <nav>
-    <span class="nav-section">Setup</span>
+    <a data-page="run" href="#">Run</a>
     <a data-page="config" href="#">Configuration</a>
-
-    <span class="nav-section">Detector</span>
-    <a data-page="fec" href="#">FEC Control</a>
-    <a data-page="chmap" href="#">Channel Mask</a>
-
-    <span class="nav-section">Calibration</span>
-    <a data-page="calib" href="#">Calibrations</a>
-
-    <span class="nav-section">Monitoring</span>
-    <a data-page="monitor" href="#">Live Monitor</a>
-    <a data-page="i2c" href="#">I2C / Temp</a>
+    <a data-page="chmap" href="#">Channel mask</a>
+    <a data-page="monitor" href="#">Live monitor</a>
+    <a data-page="calib" href="#">Calibration</a>
+    <a data-page="runs" href="#">Run history</a>
   </nav>
 
   <main>
+
+    <!-- ── Run page ────────────────────────────────────────────── -->
+    <div class="page" id="page-run">
+      <div id="run-message" hidden></div>
+      <div class="run-top">
+        <div class="card" id="run-settings">
+          <div class="card-title">Run settings</div>
+          <div class="form-grid">
+            <label for="run-number">Run number</label>
+            <input type="number" id="run-number" data-name="Run number" min="1">
+            <label for="run-type">Run type</label>
+            <input type="text" id="run-type" maxlength="32" list="run-types">
+            <datalist id="run-types">
+              <option>test</option><option>cosmic</option><option>beam</option><option>source</option><option>pulser</option>
+            </datalist>
+            <label for="run-minutes">Subrun length</label>
+            <span><input type="number" id="run-minutes" data-name="Subrun length" min="0"> min
+                  <input type="number" id="run-seconds" data-name="Subrun length" min="0" max="59"> s</span>
+            <label for="run-count">Subruns</label>
+            <input type="number" id="run-count" data-name="Subruns" min="1" max="1000">
+            <label for="run-comment">Comment</label>
+            <input type="text" id="run-comment" maxlength="500">
+          </div>
+          <p class="note">Length 0 means: until Stop Run.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Run control</div>
+          <div class="run-buttons">
+            <button id="run-start-btn" class="huge" disabled><span class="ic-start">▶</span> Start Run</button>
+            <button id="run-stop-btn" class="huge" disabled><span class="ic-stop">■</span> Stop Run</button>
+            <button id="run-ack-btn" class="wide" disabled>Message Acknowledged</button>
+          </div>
+          <p class="note" id="run-hint"></p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Progress</div>
+          <div class="run-progress">
+            <ol id="run-steps"></ol>
+            <dl class="counters">
+              <dt>Run</dt><dd id="run-now">—</dd>
+              <dt>Status</dt><dd id="run-status">—</dd>
+              <dt>Subrun</dt><dd id="run-subrun">—</dd>
+              <dt>Time</dt><dd id="run-time">—</dd>
+              <dt>File size</dt><dd id="run-file">—</dd>
+              <dt>Recorder</dt><dd id="run-recorder">—</dd>
+              <dt>convertFile</dt><dd id="run-convert">—</dd>
+            </dl>
+          </div>
+          <progress id="run-progress" value="0"></progress>
+        </div>
+      </div>
+      <div class="monitor-grid">
+        <div class="plot-box"><div class="plot-title">Hit rate / time</div><div id="plot-run-rate" style="height:250px"></div></div>
+        <div class="plot-box"><div class="plot-title">Charge spectrum (all VMMs)</div><div id="plot-run-adc" style="height:250px"></div></div>
+      </div>
+    </div>
+
+    <!-- ── Run history page ────────────────────────────────────── -->
+    <div class="page" id="page-runs">
+      <div class="toolbar"><button id="runs-reload-btn">Reload</button>
+        <button id="runs-convert-btn" disabled title="Run convertFile on every file of the selected run">Convert run</button>
+        <button id="runs-show-btn" disabled title="Show the histograms saved with the selected run in the Live monitor">Show in monitor</button>
+        <span class="note">Click a run to see its files.</span></div>
+      <div class="table-wrap">
+        <table class="list">
+          <thead><tr><th>Run</th><th>Type</th><th>Start</th><th>Duration</th><th>Subruns</th><th>Hits</th>
+            <th title="Missing from the frame counter sequence or dropped by the recorder">Lost</th><th>Size</th>
+            <th>Status</th><th>Comment</th></tr></thead>
+          <tbody id="runs-body"></tbody>
+        </table>
+      </div>
+      <div class="card"><div class="card-title">Details</div><pre id="run-details">No run selected.</pre></div>
+    </div>
 
     <!-- ── Config page ─────────────────────────────────────────── -->
     <div class="page" id="page-config">
@@ -89,31 +220,23 @@
         <button id="cfg-save-btn" disabled>Save</button>
         <button id="cfg-saveas-btn" disabled>Save As…</button>
         <button id="cfg-reload-list" title="Refresh file list">↻</button>
+        <button id="cfg-history-btn" title="Configurations sent to the FECs, and differences between two">History and compare…</button>
       </div>
 
       <div class="card">
-        <div class="card-title">Configuration Tree</div>
+        <div class="card-title">FEC, hybrid and VMM settings</div>
         <div class="tree" id="cfg-tree">
           <p style="color:var(--text-dim);font-size:.82rem">Select and load a config file above, or click New Default.</p>
         </div>
       </div>
     </div>
 
-    <!-- ── FEC Control page ────────────────────────────────────── -->
-    <div class="page" id="page-fec">
-      <div class="card">
-        <div class="card-title">FEC Status</div>
-        <div id="fec-rack" class="fec-rack">
-          <p style="color:var(--text-dim);font-size:.82rem">Load a config to see FEC status.</p>
-        </div>
-      </div>
-    </div>
 
     <!-- ── Channel Mask Map page ─────────────────────────────────── -->
     <div class="page" id="page-chmap">
       <div class="card">
         <div class="card-title" style="display:flex;align-items:center;gap:.75rem">
-          Channel Mask Map
+          Channel mask
           <span style="font-size:.72rem;font-weight:400;color:var(--text-dim);text-transform:none;letter-spacing:0">
             sm = 1 means channel is masked. Changes apply to config in memory — reconfigure FECs to push.
           </span>
@@ -126,21 +249,46 @@
 
     <!-- ── Calibration page ─────────────────────────────────────── -->
     <div class="page" id="page-calib">
-      <div id="calib-body"></div>
+      <div class="calib-top">
+        <div class="card">
+          <div class="card-title">Calibration</div>
+          <div class="form-grid"><label for="calib-kind">Type</label><select id="calib-kind"></select></div>
+          <p class="note" id="calib-text"></p>
+        </div>
+        <div class="card">
+          <div class="card-title">Settings</div>
+          <div class="form-grid" id="calib-params"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Control</div>
+          <div class="run-buttons">
+            <button id="calib-start-btn" class="large" disabled><span class="ic-start">▶</span> Start</button>
+            <button id="calib-stop-btn" class="large" disabled><span class="ic-stop">■</span> Stop</button>
+            <button id="calib-apply-btn" class="wide" disabled
+                    title="Write the result to the active configuration">Apply to configuration</button>
+          </div>
+          <progress id="calib-progress" value="0"></progress>
+          <p class="note" id="calib-status"></p>
+        </div>
+      </div>
+      <p id="calib-result-title"></p>
+      <div class="calib-results" id="calib-results"></div>
     </div>
 
     <!-- ── Live Monitor page ───────────────────────────────────── -->
     <div class="page" id="page-monitor">
       <div class="toolbar">
-        <span style="font-size:.82rem;color:var(--text-dim)">Mode:</span>
-        <select id="mon-mode-select">
-          <option value="raw">Raw hits</option>
-          <option value="cluster">+ Online clustering</option>
-        </select>
-        <button id="mon-connect-btn" disabled>Connect</button>
+        <button id="mon-connect-btn">Pause plots</button>
         <span class="status-pill idle" id="mon-status">offline</span>
         <button id="mon-reset-btn" style="margin-left:.5rem">Reset histograms</button>
         <button id="mon-debug-btn" style="margin-left:.25rem">Debug</button>
+        <span class="mon-source">
+          <label for="mon-source">Show</label>
+          <select id="mon-source" title="The live data, or the histograms saved with a past run"><option value="">Live data</option></select>
+          <select id="mon-subrun" hidden></select>
+          <button id="mon-live-btn" hidden>Back to live data</button>
+          <span class="note" id="mon-saved-note"></span>
+        </span>
       </div>
 
       <!-- Debug panel (hidden by default) -->
@@ -153,10 +301,60 @@
         </div>
       </div>
 
+      <div class="hk-top">
+        <div class="card">
+          <div class="card-title">Front-end</div>
+          <div class="table-wrap"><table class="list" id="hk-table">
+            <thead><tr><th>FEC / hybrid</th><th>Link</th><th>Firmware</th><th>ID / MAC</th>
+              <th title="Temperature of VMM 0 and 1. Only shown for a VMM whose sm5_sm0 is 67.">VMM 0 °C</th>
+              <th>VMM 1 °C</th><th>Frames</th><th title="Missing from the frame counter sequence">Lost</th></tr></thead>
+            <tbody id="hk-body"></tbody>
+          </table></div>
+          <div class="toolbar hk-tools">
+            <button id="hk-read-btn" disabled title="Check the links and read the temperatures now">Read now</button>
+            <span class="note" id="hk-note"></span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">Alarms</div>
+          <ul id="alarm-list"></ul>
+          <div class="toolbar hk-tools">
+            <button id="alarm-ack-btn" disabled>Acknowledge</button>
+            <button id="alarm-settings-btn">Settings…</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" id="ref-view">
+        <div class="card-title">Reference</div>
+        <div class="toolbar">
+          <span class="note" id="ref-label"></span>
+          <label class="check"><input type="checkbox" id="ref-overlay" checked> Overlay in the spectra</label>
+          <button id="ref-set-btn" disabled>Use the live histograms as reference</button>
+          <button id="ref-clear-btn" disabled>Remove</button>
+        </div>
+        <div class="table-wrap"><table class="list" id="ref-table">
+          <thead><tr><th>VMM</th><th>Hits/s</th><th>Reference</th>
+            <th>Mean ADC</th><th>Reference</th>
+            <th title="Largest difference between the two cumulative ADC distributions: 0 % the same shape, 100 % no overlap">ADC shape difference</th></tr></thead>
+          <tbody id="ref-body"></tbody>
+        </table></div>
+        <p class="note">Dotted lines are the reference, scaled to the same number of hits. Hits/s of live data is over
+          the last 10 s. Marked: rate off by more than ×1.5, or shape difference above 10 %.</p>
+      </div>
+
       <div class="monitor-grid">
-        <div class="plot-box">
+        <div class="plot-box live-only">
           <div class="plot-title">Hit rate / time</div>
           <div id="plot-hitrate" style="height:240px"></div>
+        </div>
+        <div class="plot-box">
+          <div class="plot-title">Hit rate per VMM / time</div>
+          <div id="plot-rate-vmm" style="height:240px"></div>
+        </div>
+        <div class="plot-box live-only">
+          <div class="plot-title">VMM temperature / time</div>
+          <div id="plot-temp" style="height:240px"></div>
         </div>
         <div class="plot-box">
           <div class="plot-title">Charge spectrum (all VMMs)</div>
@@ -165,12 +363,6 @@
         <div class="plot-box">
           <div class="plot-title">Channel occupancy</div>
           <div id="plot-occupancy" style="height:240px"></div>
-        </div>
-        <div class="plot-box">
-          <div class="plot-title">2D position (clusters)</div>
-          <div id="plot-2d" style="height:240px">
-            <div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-dim);font-size:.8rem">Enable clustering mode</div>
-          </div>
         </div>
         <div class="plot-box">
           <div class="plot-title">Charge spectrum per VMM</div>
@@ -190,55 +382,296 @@
         </div>
       </div>
 
+      <!-- Hits per detector strip, after the convertFile map -->
+      <div class="card" id="strip-view">
+        <div class="card-title">Detector strips</div>
+        <div class="toolbar">
+          <button id="strip-map-btn">Strip map…</button>
+          <span class="note" id="strip-note">No strip map yet. Enter the -vmm and -axis of your convertFile command under Strip map.</span>
+        </div>
+        <div class="monitor-grid" id="strip-plots"></div>
+      </div>
+
+      <!-- One channel: choose it here, or click a channel in a heatmap -->
+      <div class="card" id="ch-view">
+        <div class="card-title">Channel</div>
+        <div class="toolbar ch-tools">
+          <label for="ch-vmm">VMM</label><select id="ch-vmm"><option value="">no data yet</option></select>
+          <label for="ch-num">Channel</label>
+          <button id="ch-prev" title="Previous channel">◀</button><input type="number" id="ch-num" min="0" max="63" value="0"><button id="ch-next" title="Next channel">▶</button>
+          <span class="note" id="ch-info">Click a channel in a heatmap or in Hits per channel.</span>
+        </div>
+        <div class="monitor-grid ch-grid">
+          <div class="plot-box"><div class="plot-title">Hits per channel (click to choose)</div><div id="plot-chv-hits" style="height:220px"></div></div>
+          <div class="plot-box"><div class="plot-title">Charge (ADC)</div><div id="plot-chv-adc" style="height:220px"></div></div>
+          <div class="plot-box"><div class="plot-title">Fine time (TDC)</div><div id="plot-chv-tdc" style="height:220px"></div></div>
+          <div class="plot-box"><div class="plot-title">Coarse time (BCID)</div><div id="plot-chv-bcid" style="height:220px"></div></div>
+        </div>
+      </div>
+
+      <!-- Channels far from the median of their VMM -->
+      <div class="card" id="cc-view">
+        <div class="card-title">Noisy and dead channels</div>
+        <div class="toolbar cc-tools">
+          <label for="cc-noisy">Noisy above</label><input type="number" id="cc-noisy" min="1.5" step="0.5" value="5"> × median
+          <label for="cc-dead">low below</label><input type="number" id="cc-dead" min="0" max="0.9" step="0.05" value="0.1"> × median
+          <button id="cc-check-btn" disabled>Check</button>
+          <button id="cc-mask-btn" disabled title="Mask the ticked channels in the active configuration">Mask ticked channels</button>
+          <span class="note" id="cc-note">Uses the hits since the last reset. Needs hits spread over the chips (noise, source,
+            cosmics); with a narrow beam the channels outside it look dead.</span>
+        </div>
+        <div id="cc-summary"></div>
+        <div class="table-wrap cc-table"><table class="list">
+          <thead><tr><th></th><th>VMM</th><th>Channel</th><th>Hits</th><th>× median</th><th>Verdict</th></tr></thead>
+          <tbody id="cc-body"></tbody>
+        </table></div>
+      </div>
+
       <!-- Per-VMM channel×ADC heatmaps (dynamically populated) -->
       <div id="plot-ch-adc-per-vmm" class="monitor-grid" style="margin-top:.75rem"></div>
     </div>
 
-    <!-- ── I2C / Temperature page ──────────────────────────────── -->
-    <div class="page" id="page-i2c">
-      <div class="toolbar">
-        <button id="i2c-read-btn" disabled>Read Now</button>
-        <label style="font-size:.82rem;color:var(--text-dim);display:flex;align-items:center;gap:.4rem">
-          <input type="checkbox" id="i2c-auto-chk"> Auto-poll every
-        </label>
-        <select id="i2c-interval-sel">
-          <option value="5">5 s</option>
-          <option value="10" selected>10 s</option>
-          <option value="30">30 s</option>
-        </select>
-        <span class="status-pill idle" id="i2c-status">idle</span>
-      </div>
-
-      <div class="card">
-        <div class="card-title">VMM ADC Readings</div>
-        <p style="color:var(--text-dim);font-size:.75rem;margin-bottom:.75rem">
-          Temperature (TDO), PDO, and MO channels read via I2C from each VMM.
-          Values are raw ADC counts (0–2047). TDO is the on-chip temperature monitor.
-        </p>
-        <div id="i2c-table"></div>
-      </div>
-
-      <div class="card" style="margin-top:1rem">
-        <div class="card-title">Temperature history</div>
-        <div id="plot-temp-wrap" style="height:260px">
-          <div id="plot-temp" style="width:100%;height:100%"></div>
-        </div>
-      </div>
-    </div>
 
   </main>
+  </div>
 </div>
 
+<section id="log-panel">
+  <div id="log-list"></div>
+  <div class="log-buttons">
+    <button id="log-save-btn">Save log</button>
+    <button id="log-clear-btn">Clear log</button>
+    <button id="help-btn">Help</button>
+  </div>
+</section>
+
+<footer id="status-line">
+  <span id="conn-status" class="status-pill idle">connecting</span>
+  <span id="status-config">No configuration</span>
+  <span id="status-awake"></span>
+</footer>
+
+<dialog id="help-dialog">
+  <h2>How to take data</h2>
+  <ol>
+    <li>Load a file on the <b>Configuration</b> tab.</li>
+    <li>Press <b>Check links</b>. Connected hybrids turn green, and their firmware and IDs appear on the
+        <b>Live monitor</b> tab.</li>
+    <li>On the <b>Run</b> tab, fill in the settings and press <b>Start Run</b>. The chips are configured,
+        then each subrun is recorded to its own file.</li>
+    <li>Watch the <b>Live monitor</b> tab. The histograms add up over the whole run.</li>
+    <li>The run ends by itself, or with <b>Stop Run</b>. The files are listed under <b>Run history</b>.</li>
+  </ol>
+  <p>After an error the buttons stay locked until somebody presses <b>Message Acknowledged</b>.</p>
+  <p>During runs the server checks the links, the VMM temperatures and the data. A problem raises an alarm,
+     which stays until somebody acknowledges it. No run can start while an error alarm is not acknowledged.
+     The limits are under DAQ → Alarm settings.</p>
+  <p>While data is taken the PC is kept from going to sleep. If DAQ → Processing is switched on,
+     <code>convertFile</code> runs on each subrun file after it is closed.</p>
+  <p>Closing this window does not stop a run. Rest the mouse on a register name to see what it does.</p>
+  <form method="dialog"><button autofocus>Close</button></form>
+</dialog>
+
+<dialog id="control-dialog">
+  <h2>Take control</h2>
+  <p id="control-text"></p>
+  <form method="dialog" id="control-form">
+    <div class="form-grid">
+      <label for="control-name">Your name</label><input type="text" id="control-name" maxlength="40">
+    </div>
+    <div class="form-grid" id="control-password-row">
+      <label for="control-password">Password</label><input type="password" id="control-password" autocomplete="off">
+    </div>
+    <div class="dialog-buttons">
+      <button value="ok" class="primary">Take control</button>
+      <button value="cancel" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="alarm-dialog">
+  <h2>Alarm settings</h2>
+  <form method="dialog" id="alarm-form">
+    <div class="form-grid">
+      <label for="al-mode">Read the hardware</label>
+      <select id="al-mode">
+        <option value="run">during runs</option>
+        <option value="always">always</option>
+        <option value="off">only with Read now</option>
+      </select>
+      <label for="al-interval">Every</label>
+      <span><input type="number" id="al-interval" min="5" max="3600" step="1" required> s</span>
+      <label for="al-warn">Temperature warning</label>
+      <span><input type="number" id="al-warn" min="0" max="150" step="0.5" required> °C</span>
+      <label for="al-error">Temperature error</label>
+      <span><input type="number" id="al-error" min="0" max="150" step="0.5" required> °C</span>
+      <label for="al-nodata">No data error after</label>
+      <span><input type="number" id="al-nodata" min="0" max="3600" step="1" required> s (0: off)</span>
+      <label for="al-lost">Lost frames warning above</label>
+      <span><input type="number" id="al-lost" min="0" step="1" required> per interval</span>
+      <span></span>
+      <label class="check"><input type="checkbox" id="al-stop"> An error alarm stops the run</label>
+    </div>
+    <p class="note">Reading the hardware checks the links and the VMM temperatures. "No data" means that a FEC
+      sends no frames at all while acquisition is on; set it to 0 for runs that may be quiet that long.</p>
+    <div class="dialog-buttons">
+      <button value="ok" class="primary" id="al-save">Save</button>
+      <button value="cancel" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="proc-dialog">
+  <h2>Processing after each subrun</h2>
+  <form method="dialog" id="proc-form">
+    <label class="check"><input type="checkbox" id="proc-enabled"> Run convertFile on each subrun file when it is closed</label>
+    <div class="form-grid">
+      <label>Program</label><span id="proc-program"></span>
+      <label for="proc-args">Arguments</label><input type="text" id="proc-args" spellcheck="false" required>
+    </div>
+    <p class="note">Placeholders: <code>{file}</code> the pcapng file, <code>{name}</code> its name without
+      extension, <code>{folder}</code> its folder, <code>{run}</code>, <code>{subrun}</code>.
+      convertFile runs in the folder of the file, one file at a time, at low priority. Give the
+      <code>-geo</code> and <code>-cal</code> files with full paths. The output of each file goes to
+      <code>&lt;name&gt;.convert.log</code> next to it.</p>
+    <p class="note">The program is set on the DAQ PC with <code>SNUSRS_CONVERT</code>; without it,
+      <code>convertFile</code> on the PATH or in <code>~/vmm-sdat/build</code> is used.</p>
+    <div class="dialog-buttons">
+      <button value="ok" class="primary" id="proc-save">Save</button>
+      <button value="cancel" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="cmdlog-dialog">
+  <h2>Command log</h2>
+  <p class="note">Every command sent to a FEC and every reply, newest at the bottom. All of them are also
+    written to <code id="cmdlog-folder"></code>.</p>
+  <pre id="cmdlog-text"></pre>
+  <div class="dialog-buttons">
+    <label class="check"><input type="checkbox" id="cmdlog-follow" checked> Follow</label>
+    <button id="cmdlog-save">Save…</button>
+    <form method="dialog"><button>Close</button></form>
+  </div>
+</dialog>
+
+<dialog id="strip-dialog">
+  <h2>Strip map</h2>
+  <form method="dialog" id="strip-form">
+    <p class="note">Written like the options of convertFile. <code>-vmm</code>: [detector, plane, fec, vmm] for every VMM,
+      where fec is the FEC ID in the data (10.0.0.2 is 2). The VMMs of a plane follow each other in this order,
+      64 strips each. <code>-axis</code>: [[detector, plane], 1] counts the strips of that plane from the other end.</p>
+    <div class="form-grid">
+      <label for="strip-vmm">-vmm</label><textarea id="strip-vmm" rows="3" spellcheck="false"></textarea>
+      <label for="strip-axis">-axis</label><input type="text" id="strip-axis" spellcheck="false">
+      <span></span><label class="check"><input type="checkbox" id="strip-swap"> Odd and even channels swapped (gem_swapped)</label>
+      <span></span><span><button type="button" id="strip-fill-btn">Fill in from the configuration</button></span>
+    </div>
+    <p class="note">For convertFile: <code id="strip-args"></code></p>
+    <div class="dialog-buttons">
+      <button value="ok" class="primary" id="strip-save">Save</button>
+      <button value="cancel" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="cfgh-dialog">
+  <h2>Configuration history and compare</h2>
+  <p class="note">Every configuration sent to the FECs is kept. Compare any two: sent ones, the configuration
+    of a run, files, or the active one.</p>
+  <div class="form-grid cfgh-grid">
+    <label for="cfgh-a">From (A)</label><select id="cfgh-a"></select>
+    <label for="cfgh-b">To (B)</label><select id="cfgh-b"></select>
+  </div>
+  <p class="note" id="cfgh-summary"></p>
+  <div class="table-wrap cfgh-table"><table class="list">
+    <thead><tr><th>Where</th><th>Register</th><th>Channels</th><th>A</th><th>B</th></tr></thead>
+    <tbody id="cfgh-body"></tbody>
+  </table></div>
+  <div class="dialog-buttons">
+    <button id="cfgh-restore-btn" disabled title="Make configuration A the active one (then Configure to send it)">Make A active</button>
+    <button id="cfgh-close" class="primary">Close</button>
+  </div>
+</dialog>
+
+<dialog id="notify-dialog">
+  <h2>Notifications</h2>
+  <form method="dialog" id="notify-form">
+    <div class="form-grid">
+      <label for="nt-name">Name</label><input type="text" id="nt-name" maxlength="60" title="First line of every message, e.g. the setup">
+      <label>Send</label>
+      <span class="nt-checks">
+        <label class="check"><input type="checkbox" id="nt-errors"> errors and error alarms</label>
+        <label class="check"><input type="checkbox" id="nt-warnings"> warnings</label>
+        <label class="check"><input type="checkbox" id="nt-run-end"> end of each run</label>
+      </span>
+    </div>
+    <fieldset><legend>Chat webhook (Slack, Mattermost, Rocket.Chat, Discord)</legend>
+      <div class="form-grid"><label for="nt-webhook">Address</label><input type="text" id="nt-webhook" spellcheck="false" placeholder="https://…"></div>
+    </fieldset>
+    <fieldset><legend>Telegram</legend>
+      <div class="form-grid">
+        <label for="nt-tg-token">Bot token</label><input type="text" id="nt-tg-token" spellcheck="false">
+        <label for="nt-tg-chat">Chat ID</label><input type="text" id="nt-tg-chat" spellcheck="false">
+      </div>
+    </fieldset>
+    <fieldset><legend>Email</legend>
+      <div class="form-grid">
+        <label for="nt-to">To</label><input type="text" id="nt-to" placeholder="a@lab.org, b@lab.org">
+        <label for="nt-from">From</label><input type="text" id="nt-from">
+        <label for="nt-host">SMTP server</label><span><input type="text" id="nt-host"> port <input type="number" id="nt-port" min="1" max="65535"></span>
+        <label for="nt-user">User</label><input type="text" id="nt-user" autocomplete="off">
+        <label for="nt-password">Password</label><input type="password" id="nt-password" autocomplete="new-password">
+      </div>
+    </fieldset>
+    <p class="note">Messages within a few seconds are sent together, at most one every 30 s. Addresses, tokens and
+      passwords are kept on the DAQ PC next to the control password; ******** stands for one that is set, an empty
+      field removes it.</p>
+    <div class="dialog-buttons">
+      <button type="button" id="nt-test-btn">Save and send a test</button>
+      <button value="ok" class="primary" id="nt-save">Save</button>
+      <button value="cancel" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="feeds-dialog">
+  <h2>Status feeds</h2>
+  <p>Programs and terminals can follow the DAQ without the interface. Anyone on the network can read them.</p>
+  <table class="list feeds">
+    <tr><td><a id="feed-json" target="_blank"></a></td><td>JSON: state, run, rates, alarms, temperatures</td></tr>
+    <tr><td><a id="feed-txt" target="_blank"></a></td><td>One line of text</td></tr>
+    <tr><td><a id="feed-metrics" target="_blank"></a></td><td>Prometheus format, for Grafana</td></tr>
+  </table>
+  <p>In a terminal: <code id="feed-watch"></code></p>
+  <form method="dialog"><button autofocus>Close</button></form>
+</dialog>
+
+<button id="proc-settings-btn" hidden></button>
+<button id="cmdlog-btn" hidden></button>
+<button id="feeds-btn" hidden></button>
+<button id="health-btn" hidden disabled></button>
+<button id="notify-btn" hidden disabled></button>
+<button id="server-stop-btn" hidden></button>
 <div id="toast"></div>
 
-<script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
+<script src="/static/vendor/plotly-2.35.2.min.js" charset="utf-8"></script>
 <script src="/static/js/app.js"></script>
+<script src="/static/js/access.js"></script>
+<script src="/static/js/menu.js"></script>
 <script src="/static/js/config_panel.js"></script>
 <script src="/static/js/chmap_panel.js"></script>
 <script src="/static/js/fec_panel.js"></script>
 <script src="/static/js/monitor.js"></script>
-<script src="/static/js/i2c_panel.js"></script>
+<script src="/static/js/channel_view.js"></script>
+<script src="/static/js/channel_check.js"></script>
+<script src="/static/js/strips.js"></script>
+<script src="/static/js/notify.js"></script>
+<script src="/static/js/saved_view.js"></script>
+<script src="/static/js/config_history.js"></script>
+<script src="/static/js/hk_panel.js"></script>
 <script src="/static/js/calib_panel.js"></script>
-<script src="/static/js/record_panel.js"></script>
+<script src="/static/js/tools_panel.js"></script>
+<script src="/static/js/run_panel.js"></script>
 </body>
 </html>

@@ -1,83 +1,53 @@
 // ── ACQ control ──────────────────────────────────────────────────────────────
 
-let _ws = null;
-let _monitorActive = true;   // plots update whenever WS is active
-
-document.getElementById('acq-start-btn').addEventListener('click', async () => {
-  if (!App.config) return toast('Load and configure FECs first', 'err');
-  try {
-    const r = await apiPost('/api/acq/start', { config: App.config, broadcast: false });
-    if (r.ok) {
-      App.acqRunning = true;
-      setAcqUI(true);
-      startMonitorWS();
-      toast('ACQ started');
-    } else {
-      toast('ACQ start failed: ' + JSON.stringify(r.details), 'err');
-    }
-  } catch(e) { toast('ACQ start error: ' + e.message, 'err'); }
-});
+document.getElementById('acq-start-btn').addEventListener('click',
+  () => fecCommand('/api/acq/start', 'Acquisition started', 'Acquisition not started. See the log.'));
 
 document.getElementById('acq-stop-btn').addEventListener('click', async () => {
-  if (!App.config) return;
-  try {
-    await apiPost('/api/acq/stop', { config: App.config, broadcast: false });
-    App.acqRunning = false;
-    setAcqUI(false);
-    stopMonitorWS();
-    toast('ACQ stopped');
-  } catch(e) { toast('ACQ stop error: ' + e.message, 'err'); }
+  const r = await fecCommand('/api/acq/stop', 'Acquisition stopped', 'ACQ off was not confirmed. See the log.');
+  if (r && !r.ok && confirm('A FEC did not confirm ACQ off, so it may still be sending data.\n\n'
+                            + 'Mark acquisition as stopped anyway?')) {
+    fecCommand('/api/acq/stop?force=true', '', 'Marked as stopped without confirmation');
+  }
 });
 
-function setAcqUI(running) {
-  document.getElementById('acq-start-btn').disabled = running;
-  document.getElementById('acq-stop-btn').disabled  = !running;
-  document.getElementById('mon-connect-btn').disabled = false;
-  const hdr = document.getElementById('header-status');
-  hdr.textContent = running ? 'ACQ' : 'IDLE';
-  hdr.className   = 'status-pill ' + (running ? 'acq' : 'idle');
-  if (typeof setAllHybridState === 'function') {
-    setAllHybridState(running ? 'acq' : 'cfg');
-  }
-  if (!running && typeof onAcqStop === 'function') {
-    onAcqStop();
-  }
+function updateAcqStats(stats) {
+  const show = (id, value) => { document.getElementById(id).textContent = value?.toLocaleString() ?? '—'; };
+  show('stat-hits', stats.total_hits);
+  show('stat-rate', stats.hit_rate_hz);
+  show('stat-frames', stats.total_frames);
+  show('stat-lost', stats.lost_frames);
+  document.getElementById('stat-lost').style.color = stats.lost_frames ? 'var(--err)' : '';
 }
 
-function updateAcqStats(snap) {
-  document.getElementById('stat-hits').textContent   = snap.total_hits?.toLocaleString() ?? '—';
-  document.getElementById('stat-rate').textContent   = snap.hit_rate_hz ?? '—';
-  document.getElementById('stat-frames').textContent = snap.total_frames?.toLocaleString() ?? '—';
-}
+// ── Live data ─────────────────────────────────────────────────────────────────
 
-// ── WebSocket live data ───────────────────────────────────────────────────────
+let _plotsPaused = false;
+let _lastHits = null;
 
-function startMonitorWS() {
-  if (_ws) { _ws.close(); _ws = null; }
+function connectMonitor() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  _ws = new WebSocket(`${proto}://${location.host}/api/acq/ws`);
-  _ws.onmessage = e => {
-    const snap = JSON.parse(e.data);
-    updateAcqStats(snap);
-    if (_monitorActive) updatePlots(snap);
+  const ws = new WebSocket(`${proto}://${location.host}/api/acq/ws`);
+  ws.onmessage = e => {
+    const live = JSON.parse(e.data);
+    const pill = document.getElementById('mon-status');
+    pill.textContent = _plotsPaused ? 'paused' : showingSaved() ? 'saved run' : live.running ? 'live' : 'stopped';
+    pill.className = 'status-pill ' + (live.running && !_plotsPaused && !showingSaved() ? 'acq' : 'idle');
+    // total_hits going down means that the histograms were reset
+    if (_lastHits !== null && live.total_hits < _lastHits && !showingSaved()) _clearPlots();
+    _lastHits = live.total_hits;
+    // the Run page always shows the live data
+    const onRunPage = document.getElementById('page-run').classList.contains('active');
+    const snap = onRunPage ? live : monitorSnapshot(live);
+    if (!_plotsPaused && snap && (snap.running || snap.total_hits)) updatePlots(snap);
   };
-  _ws.onerror = () => toast('Monitor WS error', 'err');
+  ws.onclose = () => setTimeout(connectMonitor, 2000);
 }
+window.addEventListener('load', connectMonitor);
 
-function stopMonitorWS() {
-  if (_ws) { _ws.close(); _ws = null; }
-}
-
-// ── Monitor page ──────────────────────────────────────────────────────────────
-
-document.getElementById('mon-connect-btn').addEventListener('click', () => {
-  _monitorActive = !_monitorActive;
-  const btn = document.getElementById('mon-connect-btn');
-  const pill = document.getElementById('mon-status');
-  btn.textContent = _monitorActive ? 'Disconnect' : 'Connect';
-  pill.textContent = _monitorActive ? 'live' : 'offline';
-  pill.className   = 'status-pill ' + (_monitorActive ? 'acq' : 'idle');
-  if (_monitorActive && !_ws) startMonitorWS();
+document.getElementById('mon-connect-btn').addEventListener('click', e => {
+  _plotsPaused = !_plotsPaused;
+  e.target.textContent = _plotsPaused ? 'Resume plots' : 'Pause plots';
 });
 
 // ── Debug panel ───────────────────────────────────────────────────────────────
@@ -111,8 +81,8 @@ async function refreshDebug() {
       &nbsp;|&nbsp; <span style="color:var(--ok)">Hits:</span> ${d.records_hits}
       &nbsp;|&nbsp; <span style="color:var(--text-dim)">Markers:</span> ${d.records_markers}<br>
       <span style="color:var(--text-dim)">Last pkt size:</span> ${d.last_pkt_size} B
-      &nbsp;|&nbsp; <span style="color:var(--text-dim)">Last data_id:</span> ${d.last_data_id_hex}<br>
-      ${d.last_hit ? `<span style="color:var(--text-dim)">Last hit:</span> ch=${d.last_hit.channel} vmm=${d.last_hit.vmm} adc=${d.last_hit.adc} bcid=${d.last_hit.bcid} tdc=${d.last_hit.tdc} ot=${d.last_hit.ot}` : '<span style="color:var(--text-dim)">Last hit: none</span>'}
+      &nbsp;|&nbsp; <span style="color:var(--text-dim)">Last error:</span> ${d.last_error ?? 'none'}<br>
+      ${d.last_hit ? `<span style="color:var(--text-dim)">Last hit:</span> fec=${d.last_hit.fec} ch=${d.last_hit.channel} vmm=${d.last_hit.vmm} adc=${d.last_hit.adc} bcid=${d.last_hit.bcid} tdc=${d.last_hit.tdc} ot=${d.last_hit.ot}` : '<span style="color:var(--text-dim)">Last hit: none</span>'}
     `;
   } catch(e) {
     document.getElementById('mon-debug-content').textContent = 'Error: ' + e.message;
@@ -123,11 +93,16 @@ async function refreshDebug() {
 
 let _vmmPlotIds = new Set();
 
-document.getElementById('mon-reset-btn').addEventListener('click', () => {
+document.getElementById('mon-reset-btn').addEventListener('click', async () => {
+  try { await apiPost('/api/acq/reset_histograms'); toast('Histograms reset'); }
+  catch (e) { toast(e.message, 'err'); }
+});
+
+function _clearPlots() {
   _hitrateX = []; _hitrateY = [];
   _plotsInit = {};
-  ['plot-hitrate','plot-adc','plot-occupancy','plot-2d',
-   'plot-adc-vmm','plot-ch-adc-all'].forEach(id => {
+  ['plot-hitrate','plot-rate-vmm','plot-run-rate','plot-run-adc','plot-adc','plot-occupancy',
+   'plot-adc-vmm','plot-ch-adc-all', ...CHANNEL_PLOTS].forEach(id => {
     const el = document.getElementById(id);
     if (el) Plotly.purge(el);
   });
@@ -138,53 +113,55 @@ document.getElementById('mon-reset-btn').addEventListener('click', () => {
   _vmmPlotIds.clear();
   const wrap = document.getElementById('plot-ch-adc-per-vmm');
   if (wrap) wrap.innerHTML = '';
+  clearStripPlots();
   ['plot-bcid-vmm', 'plot-tdc-vmm'].forEach(id => {
     const el = document.getElementById(id);
     if (el) Plotly.purge(el);
   });
-  toast('Histograms reset');
-});
+}
 
 // ── Plotly plots ──────────────────────────────────────────────────────────────
 
 let _plotsInit = {};
 let _hitrateX = [], _hitrateY = [];
 
-function _ensurePlot(id, data, layout) {
+// onClick(point): called when a point of the plot is clicked
+function _ensurePlot(id, data, layout, onClick) {
   const el = document.getElementById(id);
   if (!el) return;
   const opts = { responsive: true, displayModeBar: false };
   if (!_plotsInit[id]) {
     Plotly.newPlot(el, data, layout, opts);
+    if (onClick) el.on('plotly_click', e => e.points.length && onClick(e.points[0]));
     _plotsInit[id] = true;
   } else {
     Plotly.react(el, data, layout, opts);
   }
 }
 
-const _LAYOUT_BASE = {
-  paper_bgcolor: 'transparent', plot_bgcolor: '#0d1b2a',
-  font: { color: '#e0e0e0', size: 11 },
-  margin: { l: 45, r: 10, t: 10, b: 35 },
-  xaxis: { gridcolor: '#2a2a4a', zerolinecolor: '#2a2a4a' },
-  yaxis: { gridcolor: '#2a2a4a', zerolinecolor: '#2a2a4a' },
-};
+const _LAYOUT_BASE = PLOT_LAYOUT;
+const _histogram = (x, y, color, name) => (
+  { x, y, name, type: 'scatter', mode: 'lines', line: { shape: 'hvh', width: 1.2, color } });
 
 function updatePlots(snap) {
-  const mode = document.getElementById('mon-mode-select').value;
-
   // ── Hit rate timeline ────────────────────────────────────────────────────
-  _hitrateX.push(new Date().toISOString());
-  _hitrateY.push(snap.hit_rate_hz ?? 0);
+  if (snap.running) {
+    _hitrateX.push(new Date());
+    _hitrateY.push(snap.hit_rate_hz);
+  }
   if (_hitrateX.length > 120) { _hitrateX.shift(); _hitrateY.shift(); }
 
-  _ensurePlot('plot-hitrate',
-    [{ x: _hitrateX, y: _hitrateY, type: 'scatter', mode: 'lines',
-       line: { color: '#e94560', width: 1.5 }, fill: 'tozeroy',
-       fillcolor: 'rgba(233,69,96,0.1)' }],
+  // Plots drawn while the page is hidden would get the wrong size
+  const visible = page => document.getElementById('page-' + page).classList.contains('active');
+  const onRunPage = visible('run');
+  if (!onRunPage && !visible('monitor')) return;
+
+  _ensurePlot(onRunPage ? 'plot-run-rate' : 'plot-hitrate',
+    [{ x: [..._hitrateX], y: [..._hitrateY], type: 'scatter', mode: 'lines',
+       line: { color: PLOT_COLORS[0], width: 1.5 } }],
     { ..._LAYOUT_BASE,
       xaxis: { ..._LAYOUT_BASE.xaxis, title: { text: 'time', font: { size: 10 } } },
-      yaxis: { ..._LAYOUT_BASE.yaxis, title: { text: 'Hz', font: { size: 10 } } },
+      yaxis: { ..._LAYOUT_BASE.yaxis, rangemode: 'tozero', title: { text: 'Hz', font: { size: 10 } } },
     }
   );
 
@@ -201,41 +178,36 @@ function updatePlots(snap) {
     const xs = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
     const ys = snap.adc.slice(lo, hi + 1);
 
-    _ensurePlot('plot-adc',
-      [{ x: xs, y: ys, type: 'bar',
-         marker: { color: '#533483' } }],
+    const traces = [_histogram(xs, ys, PLOT_COLORS[0], 'shown')];
+    const ref = !onRunPage && refShown() && refScaled(_sv.ref.adc, snap.adc);
+    if (ref) traces.push(refTrace(xs, ref.slice(lo, hi + 1), REF_COLOR, 'reference'));
+    _ensurePlot(onRunPage ? 'plot-run-adc' : 'plot-adc', traces,
       { ..._LAYOUT_BASE,
         xaxis: { ..._LAYOUT_BASE.xaxis, title: { text: 'ADC (counts)', font: { size: 10 } }, range: [lo, hi] },
-        yaxis: { ..._LAYOUT_BASE.yaxis, title: { text: 'hits', font: { size: 10 } } },
-        bargap: 0,
+        yaxis: { ..._LAYOUT_BASE.yaxis, rangemode: 'tozero', title: { text: 'hits', font: { size: 10 } } },
       }
     );
   }
 
+  if (onRunPage) return;
+
+  // ── Hit rate per VMM: a VMM or hybrid that stops sending shows up here ───
+  _updateRatePerVmm(snap.rate_per_vmm);
+
   // ── Channel occupancy heatmap ─────────────────────────────────────────────
-  if (snap.ch_occ && snap.ch_occ.length) {
+  const vmms = Object.keys(snap.channels_per_vmm);
+  if (vmms.length) {
     _ensurePlot('plot-occupancy',
-      [{ z: snap.ch_occ, type: 'heatmap',
+      [{ z: Object.values(snap.channels_per_vmm), y: vmms.map(vmmLabel), type: 'heatmap',
          colorscale: 'Viridis', showscale: true,
          colorbar: { thickness: 8, outlinewidth: 0, tickfont: { size: 9 } },
        }],
       { ..._LAYOUT_BASE,
         xaxis: { ..._LAYOUT_BASE.xaxis, title: { text: 'channel', font: { size: 10 } } },
-        yaxis: { ..._LAYOUT_BASE.yaxis, title: { text: 'VMM', font: { size: 10 } } },
-      }
-    );
-  }
-
-  // ── 2D position (clustering) ──────────────────────────────────────────────
-  if (mode === 'cluster' && snap.clusters_x) {
-    _ensurePlot('plot-2d',
-      [{ x: snap.clusters_x, y: snap.clusters_y, type: 'histogram2d',
-         colorscale: 'Hot', reversescale: false,
-         colorbar: { thickness: 8, outlinewidth: 0 } }],
-      { ..._LAYOUT_BASE,
-        xaxis: { ..._LAYOUT_BASE.xaxis, title: { text: 'X (strip)', font: { size: 10 } } },
-        yaxis: { ..._LAYOUT_BASE.yaxis, title: { text: 'Y (strip)', font: { size: 10 } } },
-      }
+        yaxis: { ..._LAYOUT_BASE.yaxis },     // a copy: Plotly stores the axis type in it
+        margin: { ..._LAYOUT_BASE.margin, l: 90 },
+      },
+      point => selectChannel(vmms[point.pointIndex[0]], point.x, true)
     );
   }
 
@@ -247,17 +219,34 @@ function updatePlots(snap) {
 
   // ── BCID and TDC histograms per VMM ───────────────────────────────────────
   _updateVmmHistogram('plot-bcid-vmm', snap.bcid_per_vmm,
-    Array.from({ length: 128 }, (_, i) => i * 32), 'BCID', '#4fc3f7');
+    Array.from({ length: 128 }, (_, i) => i * 32), 'BCID', _sv.ref?.bcid_per_vmm);
   _updateVmmHistogram('plot-tdc-vmm', snap.tdc_per_vmm,
-    Array.from({ length: 256 }, (_, i) => i), 'TDC', '#81c784');
+    Array.from({ length: 256 }, (_, i) => i), 'TDC', _sv.ref?.tdc_per_vmm);
+
+  updateChannelView(snap);
+  updateStripPlots(snap.strips);
+  _drawComparison(snap);
 }
 
-const _VMM_COLORS = [
-  '#e94560','#4fc3f7','#81c784','#ffb74d',
-  '#ce93d8','#80deea','#ffcc02','#ef9a9a',
-  '#80cbc4','#a5d6a7','#fff176','#b39ddb',
-  '#f48fb1','#90caf9','#c5e1a5','#ffe082',
-];
+function _updateRatePerVmm(rates) {
+  if (!rates || !rates.t.length) return;
+  const x = rates.t.map(t => new Date(t * 1000));
+  const traces = Object.entries(rates.hz).map(([key, y], i) => ({
+    x, y, name: vmmLabel(key), type: 'scatter', mode: 'lines',
+    line: { color: PLOT_COLORS[i % PLOT_COLORS.length], width: 1.3 } }));
+  _ensurePlot('plot-rate-vmm', traces, {
+    ..._LAYOUT_BASE,
+    xaxis: { ..._LAYOUT_BASE.xaxis, title: { text: 'time', font: { size: 10 } } },
+    yaxis: { ..._LAYOUT_BASE.yaxis, rangemode: 'tozero', title: { text: 'Hz', font: { size: 10 } } },
+    legend: { font: { size: 10 }, bgcolor: 'transparent' }, showlegend: true,
+  });
+}
+
+// Keys from the server look like "2.5": FEC 2, VMM 5 (the FEC ID in the data: last IP byte modulo 16)
+function vmmLabel(key) {
+  const [fec, vmm] = key.split('.');
+  return `FEC ${fec} VMM ${vmm}`;
+}
 
 function _updateAdcPerVmm(snap) {
   if (!snap.adc_per_vmm || !Object.keys(snap.adc_per_vmm).length) return;
@@ -274,41 +263,48 @@ function _updateAdcPerVmm(snap) {
   hi = Math.min(1023, hi + 8);
 
   const xs = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
-  const traces = Object.entries(snap.adc_per_vmm).map(([vid, counts]) => ({
-    x: xs, y: counts.slice(lo, hi + 1),
-    type: 'bar', name: `VMM ${vid}`,
-    marker: { color: _VMM_COLORS[+vid % _VMM_COLORS.length], opacity: 0.75 },
-  }));
+  const traces = Object.entries(snap.adc_per_vmm).map(([key, counts], i) => 
+    _histogram(xs, counts.slice(lo, hi + 1), PLOT_COLORS[i % PLOT_COLORS.length], vmmLabel(key)));
+  _addReference(traces, snap.adc_per_vmm, _sv.ref?.adc_per_vmm, lo, hi, xs);
 
   _ensurePlot('plot-adc-vmm', traces, {
     ..._LAYOUT_BASE,
-    barmode: 'overlay', bargap: 0,
+    
     xaxis: { ..._LAYOUT_BASE.xaxis, title: { text: 'ADC (counts)', font: { size: 10 } }, range: [lo, hi] },
-    yaxis: { ..._LAYOUT_BASE.yaxis, title: { text: 'hits', font: { size: 10 } } },
+    yaxis: { ..._LAYOUT_BASE.yaxis, rangemode: 'tozero', title: { text: 'hits', font: { size: 10 } } },
     legend: { font: { size: 10 }, bgcolor: 'transparent' },
     showlegend: true,
+  });
+}
+
+// Dotted reference spectra, each in the colour of its VMM and scaled to its number of hits
+function _addReference(traces, perVmm, refPerVmm, lo, hi, xs) {
+  if (!refShown() || !refPerVmm) return;
+  Object.entries(perVmm).forEach(([key, counts], i) => {
+    const ref = refScaled(refPerVmm[key], counts);
+    if (ref) traces.push(refTrace(xs, ref.slice(lo, hi + 1), PLOT_COLORS[i % PLOT_COLORS.length], 'ref. ' + vmmLabel(key)));
   });
 }
 
 // Shared layout for BCID/TDC histogram placeholders
 function _vmmHistLayout(xTitle) {
   return {
-    ..._LAYOUT_BASE, barmode: 'overlay', bargap: 0,
+    ..._LAYOUT_BASE, 
     xaxis: { ..._LAYOUT_BASE.xaxis, title: { text: xTitle, font: { size: 10 } } },
-    yaxis: { ..._LAYOUT_BASE.yaxis, title: { text: 'hits',  font: { size: 10 } } },
+    yaxis: { ..._LAYOUT_BASE.yaxis, rangemode: 'tozero', title: { text: 'hits',  font: { size: 10 } } },
     legend: { font: { size: 10 }, bgcolor: 'transparent' }, showlegend: true,
   };
 }
 
 // Generic overlaid bar histogram per VMM (reused for BCID, TDC)
-function _updateVmmHistogram(plotId, perVmm, xLabels, xTitle, baseColor) {
+function _updateVmmHistogram(plotId, perVmm, xLabels, xTitle, refPerVmm) {
   const layout = _vmmHistLayout(xTitle);
 
   if (!perVmm || !Object.keys(perVmm).length) {
     _ensurePlot(plotId, [], {
       ...layout,
       annotations: [{ text: 'Waiting for data…', showarrow: false,
-        font: { size: 11, color: '#8888aa' }, xref: 'paper', yref: 'paper', x: 0.5, y: 0.5 }],
+        font: { size: 11, color: '#666' }, xref: 'paper', yref: 'paper', x: 0.5, y: 0.5 }],
     });
     return;
   }
@@ -324,18 +320,16 @@ function _updateVmmHistogram(plotId, perVmm, xLabels, xTitle, baseColor) {
     _ensurePlot(plotId, [], {
       ...layout,
       annotations: [{ text: 'No hits yet', showarrow: false,
-        font: { size: 11, color: '#8888aa' }, xref: 'paper', yref: 'paper', x: 0.5, y: 0.5 }],
+        font: { size: 11, color: '#666' }, xref: 'paper', yref: 'paper', x: 0.5, y: 0.5 }],
     });
     return;
   }
   lo = Math.max(0, lo - 2); hi = Math.min(xLabels.length - 1, hi + 2);
 
   const xs = xLabels.slice(lo, hi + 1);
-  const traces = Object.entries(perVmm).map(([vid, counts]) => ({
-    x: xs, y: counts.slice(lo, hi + 1),
-    type: 'bar', name: `VMM ${vid}`,
-    marker: { color: _VMM_COLORS[+vid % _VMM_COLORS.length], opacity: 0.75 },
-  }));
+  const traces = Object.entries(perVmm).map(([key, counts], i) => 
+    _histogram(xs, counts.slice(lo, hi + 1), PLOT_COLORS[i % PLOT_COLORS.length], vmmLabel(key)));
+  _addReference(traces, perVmm, refPerVmm, lo, hi, xs);
 
   _ensurePlot(plotId, traces, layout);
 }
@@ -385,7 +379,7 @@ function _updateChAdcPlots(snap) {
       _vmmPlotIds.add(plotId);
       const box = document.createElement('div');
       box.className = 'plot-box';
-      box.innerHTML = `<div class="plot-title">Channel × ADC — VMM ${vid}</div>
+      box.innerHTML = `<div class="plot-title">Channel × ADC — ${vmmLabel(vid)}</div>
                        <div id="${plotId}" style="height:240px"></div>`;
       wrap.appendChild(box);
     }
@@ -394,7 +388,8 @@ function _updateChAdcPlots(snap) {
       [{ z: mat, x: chLabels, y: _ADC_BIN_LABELS,
          type: 'heatmap', colorscale: 'Viridis', showscale: true,
          colorbar: heatColorbar }],
-      heatLayout
+      heatLayout,
+      point => selectChannel(vid, point.x, true)
     );
   }
 }

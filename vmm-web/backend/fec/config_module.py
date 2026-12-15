@@ -5,6 +5,7 @@ Replacement for FECConfigModule (SRS slow_control==2 path only).
 import asyncio
 import itertools
 import logging
+import sys
 from fec.socket import FECSocket
 from fec import protocol as proto
 from fec.vmm_registers import fill_global_registers, fill_global_registers2, fill_channel_registers
@@ -32,8 +33,9 @@ class FECController:
 
     # ── Ping ───────────────────────────────────────────────────────────────────
     async def ping(self) -> bool:
+        wait = "1000" if sys.platform == "darwin" else "1"    # macOS takes ms, Linux s
         proc = await asyncio.create_subprocess_exec(
-            "ping", "-c", "1", "-W", "1", self.ip,
+            "ping", "-c", "1", "-W", wait, self.ip,
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
         )
@@ -48,10 +50,7 @@ class FECController:
             return {"ok": False, "error": "timeout"}
         if len(reply) < 24:
             return {"ok": False, "error": f"short reply {len(reply)}B"}
-        import struct
-        status_word = struct.unpack_from(">I", reply, 20)[0]
-        hybrids = {f"hybrid_{n}": bool(status_word & (1 << n)) for n in range(8)}
-        return {"ok": True, "raw": hex(status_word), **hybrids}
+        return {"ok": True, "links": proto.parse_link_status(reply)}
 
     # ── ConfigFEC ──────────────────────────────────────────────────────────────
     async def config_fec(self) -> bool:
@@ -117,22 +116,14 @@ class FECController:
         return results
 
     # ── ACQ on/off ──────────────────────────────────────────────────────────────
-    async def acq_on(self, broadcast: bool = False) -> bool:
-        ip = self.ip
-        if broadcast:
-            parts = ip.split(".")
-            ip = ".".join(parts[:3]) + ".255"
+    async def acq_on(self) -> bool:
         pkt = proto.build_acq_on(_next_counter(), self._ch_map())
-        reply = await self._sock.send_recv(pkt, ip, proto.PORT_VMMAPP)
+        reply = await self._sock.send_recv(pkt, self.ip, proto.PORT_VMMAPP)
         return reply is not None
 
-    async def acq_off(self, broadcast: bool = False) -> bool:
-        ip = self.ip
-        if broadcast:
-            parts = ip.split(".")
-            ip = ".".join(parts[:3]) + ".255"
+    async def acq_off(self) -> bool:
         pkt = proto.build_acq_off(_next_counter(), self._ch_map())
-        reply = await self._sock.send_recv(pkt, ip, proto.PORT_VMMAPP)
+        reply = await self._sock.send_recv(pkt, self.ip, proto.PORT_VMMAPP)
         return reply is not None
 
     # ── Reset ──────────────────────────────────────────────────────────────────
@@ -140,3 +131,12 @@ class FECController:
         pkt = proto.build_reset_fec(_next_counter(), self._ch_map())
         reply = await self._sock.send_recv(pkt, self.ip, proto.PORT_FEC)
         return reply is not None
+
+    # ── Information ────────────────────────────────────────────────────────────
+    async def read_system(self) -> dict | None:
+        """Firmware version, MAC and IP addresses of the FEC, or None."""
+        pkt = proto.build_read_system(_next_counter(), self._ch_map())
+        reply = await self._sock.send_recv(pkt, self.ip, proto.PORT_FEC)
+        if reply is None or len(reply) < 16 + 8 * len(proto.SYSTEM_REGISTERS):
+            return None
+        return proto.parse_system(reply)

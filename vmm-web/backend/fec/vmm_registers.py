@@ -1,216 +1,121 @@
 """
-VMM3a SPI register builders.
-Ported from FECConfigModule::FillGlobalRegisters / FillChannelRegisters / FillGlobalRegisters2.
-All functions return Python ints (the 32-bit word ready for the packet).
+VMM3a SPI register builders, ported from FECConfigModule::FillGlobalRegisters,
+FillGlobalRegisters2 and FillChannelRegisters in vmmsc.
+
+Each 32-bit word is described by a table of (first bit, width, register name).
+Bit 0 is the MOST significant bit, as in the vmmsc source comments.
 """
 
+# ── Global bank 1 (SPI indices 67, 68, 69) ───────────────────────────────────
 
-def _bits(value: int, n_bits: int) -> str:
-    return format(value, f"0{n_bits}b")
+_GLOBAL1_WORD0 = [
+    (4, 1, "slvs"), (5, 1, "s32"), (6, 1, "stcr"), (7, 1, "ssart"),
+    (8, 1, "srec"), (9, 1, "stlc"), (10, 1, "sbip"), (11, 1, "srat"),
+    (12, 1, "sfrst"), (13, 1, "slvsbc"), (14, 1, "slvstp"), (15, 1, "slvstk"),
+    (16, 1, "slvsdt"), (17, 1, "slvsart"), (18, 1, "slvstki"), (19, 1, "slvsena"),
+    (20, 1, "slvs6b"), (21, 1, "sL0enaV"), (22, 1, "slh"), (23, 1, "slxh"),
+    (24, 1, "stgc"), (30, 1, "reset1"), (31, 1, "reset2"),
+]
+_GLOBAL1_WORD1 = [
+    (0, 6, "sdt_low6"), (6, 10, "sdp10"), (16, 2, "sc10b"), (18, 2, "sc8b"),
+    (20, 3, "sc6b"), (23, 1, "s8b"), (24, 1, "s6b"), (25, 1, "s10b"),
+    (26, 1, "sdcks"), (27, 1, "sdcka"), (28, 1, "sdck6b"), (29, 1, "sdrv"),
+    (30, 1, "stpp"),
+]
+_GLOBAL1_WORD2 = [
+    (0, 1, "sp"), (1, 1, "sdp"), (2, 1, "sbmx"), (3, 1, "sbft"), (4, 1, "sbfp"),
+    (5, 1, "sbfm"), (6, 1, "slg"), (7, 6, "monitor_select"), (13, 1, "scmx"),
+    (14, 1, "sfa"), (15, 1, "sfam"), (16, 2, "st"), (18, 1, "sfm"), (19, 3, "sg"),
+    (22, 1, "sng"), (23, 1, "stot"), (24, 1, "sttt"), (25, 1, "ssh"),
+    (26, 2, "stc"), (28, 4, "sdt_high4"),
+]
+
+# ── Global bank 2 (SPI indices 0, 1, 2) ──────────────────────────────────────
+
+_GLOBAL2_WORD0 = [(31, 1, "nskipm_i")]
+_GLOBAL2_WORD1 = [
+    (0, 1, "sL0cktest"), (1, 1, "sL0dckinv"), (2, 1, "sL0ckinv"), (3, 1, "sL0ena"),
+    (4, 6, "truncate_i"), (10, 7, "nskip_i"), (17, 3, "window_i"), (20, 12, "rollover_i"),
+]
+_GLOBAL2_WORD2 = [(0, 12, "L0offset_i"), (12, 12, "offset_i")]
+
+# ── Channel word (SPI indices 3–66) ──────────────────────────────────────────
+
+_CHANNEL_WORD = [
+    (8, 1, "sc"), (9, 1, "sl"), (10, 1, "st"), (11, 1, "sth"), (12, 1, "sm"), (13, 1, "smx"),
+    # the trims are sent least significant bit first
+    (14, 5, "sd"), (19, 5, "sz10b"), (24, 4, "sz08b"), (28, 3, "sz06b"),
+]
+_REVERSED = {"sd", "sz10b", "sz08b", "sz06b"}
 
 
-def _reversed_bits(value: int, n_bits: int) -> str:
-    return _bits(value, n_bits)[::-1]
+def monitor_mux(sm5_sm0: int) -> tuple[int, int]:
+    """
+    Translate the sm5_sm0 value stored in config files into (monitor_select, scmx).
+      0–63  channel n of the chip                              → (n, 1)
+      64–67 pulser DAC, threshold DAC, bandgap, temperature    → (1–4, 0)
+    Same rule as VMM::SetRegister. scmx is always derived: vmmsc does not save it either.
+    """
+    if 0 <= sm5_sm0 <= 63:
+        return sm5_sm0, 1
+    if 64 <= sm5_sm0 <= 67:
+        return sm5_sm0 - 63, 0
+    raise ValueError(f"sm5_sm0 = {sm5_sm0} is outside 0–67")
 
 
-# ── FillGlobalRegisters (SPI bank 1: indices 67,68,69) ───────────────────────
+def _pack(fields: list[tuple[int, int, str]], value_of) -> int:
+    word = 0
+    for first, width, name in fields:
+        value = int(value_of(name))
+        if not 0 <= value < (1 << width):
+            raise ValueError(f"{name} = {value} does not fit in {width} bit(s)")
+        if name in _REVERSED:
+            value = int(format(value, f"0{width}b")[::-1], 2)
+        word |= value << (32 - first - width)
+    return word
+
+
+def _global_lookup(vmm: dict, fec: dict):
+    def get(name: str) -> int:
+        return int(vmm.get(name, fec.get(name, 0)))
+    return get
+
 
 def fill_global_registers(vmm: dict, fec: dict) -> tuple[int, int, int]:
-    """Returns (spi0, spi1, spi2) as ints (the global bank 1 words)."""
+    """The three words of global bank 1."""
+    get = _global_lookup(vmm, fec)
+    sdt = get("sdt")
+    if not 0 <= sdt < 1024:
+        raise ValueError(f"sdt = {sdt} does not fit in 10 bits")
+    select, scmx = monitor_mux(int(vmm.get("sm5_sm0", 67)))
+    derived = {"sdt_low6": sdt & 0x3F, "sdt_high4": sdt >> 6,
+               "monitor_select": select, "scmx": scmx}
 
-    def g(key: str, default: int = 0) -> int:
-        return int(vmm.get(key, fec.get(key, default)))
+    def value_of(name):
+        return derived[name] if name in derived else get(name)
 
-    # ── SPI word 0 ────────────────────────────────────────────────────────────
-    b = ['0'] * 32
-    b[4]  = str(g("slvs"))
-    b[5]  = str(g("s32"))
-    b[6]  = str(g("stcr"))
-    b[7]  = str(g("ssart"))
-    b[8]  = str(g("srec"))
-    b[9]  = str(g("stlc"))
-    b[10] = str(g("sbip"))
-    b[11] = str(g("srat"))
-    b[12] = str(g("sfrst"))
-    b[13] = str(g("slvsbc"))
-    b[14] = str(g("slvstp"))
-    b[15] = str(g("slvstk"))
-    b[16] = str(g("slvsdt"))
-    b[17] = str(g("slvsart"))
-    b[18] = str(g("slvstki"))
-    b[19] = str(g("slvsena"))
-    b[20] = str(g("slvs6b"))
-    b[21] = str(g("sL0enaV"))
-    b[22] = str(g("slh"))
-    b[23] = str(g("slxh"))
-    b[24] = str(g("stgc"))
-    # [25-29] not used
-    b[30] = str(g("reset1"))
-    b[31] = str(g("reset2"))
-    spi0 = int("".join(b), 2)
+    return (_pack(_GLOBAL1_WORD0, value_of),
+            _pack(_GLOBAL1_WORD1, value_of),
+            _pack(_GLOBAL1_WORD2, value_of))
 
-    # ── SPI word 1 ────────────────────────────────────────────────────────────
-    b = ['0'] * 32
-    # threshold DAC lowest 6 bits [0-5]
-    sdt_bits = _bits(g("sdt"), 10)
-    for i, bit in enumerate(sdt_bits[4:10]):  # bits [4..9] of 10-bit value
-        b[i] = bit
-    # pulse DAC 10-bit [6-15]
-    sdp10 = _bits(g("sdp10"), 10)
-    for i, bit in enumerate(sdp10):
-        b[6 + i] = bit
-    # ADC control [16-25]
-    sc10b = _bits(g("sc10b"), 2)
-    b[16], b[17] = sc10b[0], sc10b[1]
-    sc8b = _bits(g("sc8b"), 2)
-    b[18], b[19] = sc8b[0], sc8b[1]
-    sc6b = _bits(g("sc6b"), 3)
-    b[20], b[21], b[22] = sc6b[0], sc6b[1], sc6b[2]
-    b[23] = str(g("s8b"))
-    b[24] = str(g("s6b"))
-    b[25] = str(g("s10b"))
-    b[26] = str(g("sdcks"))
-    b[27] = str(g("sdcka"))
-    b[28] = str(g("sdck6b"))
-    b[29] = str(g("sdrv"))
-    b[30] = str(g("stpp"))
-    spi1 = int("".join(b), 2)
-
-    # ── SPI word 2 ────────────────────────────────────────────────────────────
-    b = ['0'] * 32
-    b[0]  = str(g("sp"))
-    b[1]  = str(g("sdp"))
-    b[2]  = str(g("sbmx"))
-    b[3]  = str(g("sbft"))
-    b[4]  = str(g("sbfp"))
-    b[5]  = str(g("sbfm"))
-    b[6]  = str(g("slg"))
-    # channel to monitor [7-12]
-    # sm5_sm0: 0–63 = channel (scmx=1), 64–67 = internal (scmx=0, stored as val-63: 1=Pulser DAC, 2=Threshold DAC, 3=Bandgap, 4=Temperature)
-    sm5_sm0_raw = g("sm5_sm0")
-    if sm5_sm0_raw >= 64:
-        sm_val   = sm5_sm0_raw - 63   # 64→1, 65→2, 66→3, 67→4
-        scmx_bit = 0
-    else:
-        sm_val   = sm5_sm0_raw
-        scmx_bit = g("scmx", g("sbmx"))
-    sm = _bits(sm_val, 6)
-    for i, bit in enumerate(sm):
-        b[7 + i] = bit
-    b[13] = str(scmx_bit)
-    b[14] = str(g("sfa"))
-    b[15] = str(g("sfam"))
-    # peak time [16-17]
-    st_bits = _bits(g("st"), 2)
-    b[16], b[17] = st_bits[0], st_bits[1]
-    b[18] = str(g("sfm"))
-    # gain [19-21]
-    sg = _bits(g("sg"), 3)
-    b[19], b[20], b[21] = sg[0], sg[1], sg[2]
-    b[22] = str(g("sng"))
-    b[23] = str(g("stot"))
-    b[24] = str(g("sttt"))
-    b[25] = str(g("ssh"))
-    # TAC slope [26-27]
-    stc = _bits(g("stc"), 2)
-    b[26], b[27] = stc[0], stc[1]
-    # threshold DAC highest 4 bits [28-31]
-    sdt_bits = _bits(g("sdt"), 10)
-    b[28], b[29], b[30], b[31] = sdt_bits[0], sdt_bits[1], sdt_bits[2], sdt_bits[3]
-    spi2 = int("".join(b), 2)
-
-    return spi0, spi1, spi2
-
-
-# ── FillGlobalRegisters2 (SPI bank 2: indices 0,1,2) ─────────────────────────
 
 def fill_global_registers2(vmm: dict, fec: dict) -> tuple[int, int, int]:
-    """Returns (spi0, spi1, spi2) for global bank 2."""
+    """
+    The three words of global bank 2.
+    Note: vmmsc sends several of these (sL0ena, truncate, window, …) from FEC-level values that
+    its GUI never changes, i.e. always 0. Here the per-VMM values in the config are sent.
+    """
+    get = _global_lookup(vmm, fec)
+    return _pack(_GLOBAL2_WORD0, get), _pack(_GLOBAL2_WORD1, get), _pack(_GLOBAL2_WORD2, get)
 
-    def g(key: str, default: int = 0) -> int:
-        return int(vmm.get(key, fec.get(key, default)))
-
-    # ── SPI word 0 ────────────────────────────────────────────────────────────
-    b = ['0'] * 32
-    b[31] = str(g("nskipm_i"))
-    spi0 = int("".join(b), 2)
-
-    # ── SPI word 1 ────────────────────────────────────────────────────────────
-    b = ['0'] * 32
-    b[0]  = str(g("sL0cktest"))
-    b[1]  = str(g("sL0dckinv"))
-    b[2]  = str(g("sL0ckinv"))
-    b[3]  = str(g("sL0ena"))
-    # truncate [4-9]
-    trunc = _bits(g("truncate_i"), 6)
-    for i, bit in enumerate(trunc):
-        b[4 + i] = bit
-    # nskip [10-16]
-    nskip = _bits(g("nskip_i"), 7)
-    for i, bit in enumerate(nskip):
-        b[10 + i] = bit
-    # window [17-19]
-    window = _bits(g("window_i"), 3)
-    for i, bit in enumerate(window):
-        b[17 + i] = bit
-    # rollover [20-31]
-    rollover = _bits(g("rollover_i"), 12)
-    for i, bit in enumerate(rollover):
-        b[20 + i] = bit
-    spi1 = int("".join(b), 2)
-
-    # ── SPI word 2 ────────────────────────────────────────────────────────────
-    b = ['0'] * 32
-    # L0 BC offset [0-11]
-    l0offset = _bits(g("L0offset_i"), 12)
-    for i, bit in enumerate(l0offset):
-        b[i] = bit
-    # channel tagging BC offset [12-23]
-    offset = _bits(g("offset_i"), 12)
-    for i, bit in enumerate(offset):
-        b[12 + i] = bit
-    spi2 = int("".join(b), 2)
-
-    return spi0, spi1, spi2
-
-
-# ── FillChannelRegisters ──────────────────────────────────────────────────────
 
 def fill_channel_registers(vmm: dict) -> list[int]:
-    """Returns list of 64 ints, one per channel."""
+    """64 words, one per channel."""
     words = []
     for i in range(64):
-        key = f"channel{i:02d}"
-        ch = vmm.get(key, {})
-
-        def c(field: str, default: int = 0) -> int:
-            return int(ch.get(field, default))
-
-        b = ['0'] * 32
-        # bits 0-7 reserved
-        b[8]  = str(c("sc"))
-        b[9]  = str(c("sl"))
-        b[10] = str(c("st"))
-        b[11] = str(c("sth"))
-        b[12] = str(c("sm"))
-        b[13] = str(c("smx"))
-        # trim (sd) [14-18] — reversed per ATLAS convention
-        sd_bits = _reversed_bits(c("sd"), 5)
-        for j, bit in enumerate(sd_bits):
-            b[14 + j] = bit
-        # 10-bit ADC LSB [19-23] — reversed
-        sz10_bits = _reversed_bits(c("sz10b"), 5)
-        for j, bit in enumerate(sz10_bits):
-            b[19 + j] = bit
-        # 8-bit ADC LSB [24-27] — reversed
-        sz08_bits = _reversed_bits(c("sz08b"), 4)
-        for j, bit in enumerate(sz08_bits):
-            b[24 + j] = bit
-        # 6-bit ADC LSB [28-30] — reversed
-        sz06_bits = _reversed_bits(c("sz06b"), 3)
-        for j, bit in enumerate(sz06_bits):
-            b[28 + j] = bit
-        # [31] not used
-
-        words.append(int("".join(b), 2))
+        channel = vmm.get(f"channel{i:02d}", {})
+        try:
+            words.append(_pack(_CHANNEL_WORD, lambda name: channel.get(name, 0)))
+        except ValueError as exc:
+            raise ValueError(f"channel {i}: {exc}") from None
     return words

@@ -1,334 +1,477 @@
-"""
-Live SRS UDP packet monitor.
-Sniffs the data interface, decodes SRS VMM3a packets, accumulates rolling histograms.
-Packet format verified against CalibrationModule::Parse_VMM3_SRS in vmmsc source.
-"""
+"""Live monitor: receives SRS data frames on UDP and accumulates histograms per FEC and VMM."""
+import json
+import logging
 import socket
-import struct
 import threading
 import time
-import logging
-import collections
+from collections import deque
+
 import numpy as np
+
+from acquisition.decoder import NotSRSData, decode_frame
+from core.settings import settings
 
 log = logging.getLogger(__name__)
 
-# SRS data packet constants
-SRS_DATA_ID    = 0x564d33  # top 3 bytes of the 4-byte data_id field
-SRS_HEADER_LEN = 16        # frame_counter(4) + data_id(4) + udp_ts(4) + overflow(4)
-SRS_HIT_LEN    = 6         # data1(4) + data2(2) per hit record
-DATA_PORT      = 6006
-
-RATE_WINDOW = 60  # seconds for rolling hit-rate window
-
-# Gray-to-binary lookup table for 12-bit BCID decoding.
-# GRAY_DECODE[gray_code] = binary_value
-# Reference: CalibrationModule::Gray2bin32
-GRAY_DECODE = [0] * 4096
-for _g in range(4096):
-    _b = _g
-    _mask = _b >> 1
-    while _mask:
-        _b ^= _mask
-        _mask >>= 1
-    GRAY_DECODE[_g] = _b
+N_VMM = 16              # VMMs per FEC
+N_CH = 64
+RATE_WINDOW = 5         # seconds averaged for the displayed hit rate
+RATE_HISTORY = 600      # seconds of hit rate per VMM kept for the plot
+RECEIVE_BUFFER = 32 * 1024 * 1024
+BATCH_HITS = 100_000    # hits collected before they are counted; reading counts them at once
 
 
-def _decode_hit(data1: int, data2: int) -> dict | None:
+def vmm_key(fec_id: int, vmm: int) -> str:
+    """Identifier used in snapshots, e.g. "2.5" for FEC 2, VMM 5 (hybrid 2, chip 1)."""
+    return f"{fec_id}.{vmm}"
+
+
+class FecHistograms:
     """
-    Decode a 6-byte SRS hit record.
-    data2 bit layout (MSB first):
-      [15]    dataflag  — 1 = data hit, 0 = marker/trigger (discard)
-      [14]    OT        — over-threshold flag
-      [13:8]  channel   — strip/channel number (6 bits)
-      [7:0]   TDC       — fine timing (8 bits)
-    data1 bit layout:
-      [31:27] triggerOffset (5 bits, signed)
-      [26:22] vmmId     (5 bits)
-      [21:12] ADC       (10 bits)
-      [11:0]  BCID      (12 bits, Gray-coded)
+    Counts of one FEC, per VMM and channel. The FEC ID is the one in the data, i.e. the last IP
+    octet modulo 16. Spectra per VMM are sums over the channels.
     """
-    dataflag = (data2 >> 15) & 0x1
-    if not dataflag:
-        return None   # marker or trigger word — not a hit
 
-    ot      = (data2 >> 14) & 0x1
-    channel = (data2 >>  8) & 0x3F
-    tdc     = (data2 >>  0) & 0xFF
+    def __init__(self):
+        self._ch_adc = np.zeros((N_VMM, N_CH, 1024), np.int64)
+        self._ch_tdc = np.zeros((N_VMM, N_CH, 256), np.int64)
+        self._ch_bcid = np.zeros((N_VMM, N_CH, 128), np.int64)     # 32 counts per bin
+        self._ch_over_threshold = np.zeros((N_VMM, N_CH), np.int64)
+        self._pending: list[tuple] = []     # hits not yet counted
+        self._n_pending = 0
+        self.frames = 0
+        self.lost_frames = 0
+        self._last_counter: int | None = None
 
-    offset  = (data1 >> 27) & 0x1F
-    if offset >= 16:
-        offset -= 32
-    vmm_id  = (data1 >> 22) & 0x1F
-    adc     = (data1 >> 12) & 0x3FF
-    bcid_g  = (data1 >>  0) & 0xFFF
-    bcid    = GRAY_DECODE[bcid_g]
+    def new_sequence(self):
+        self._last_counter = None
 
-    return {
-        "channel": channel,
-        "vmm":     vmm_id,
-        "adc":     adc,
-        "bcid":    bcid,
-        "tdc":     tdc,
-        "ot":      ot,
-        "offset":  offset,
-    }
+    def count_frame(self, counter: int):
+        self.frames += 1
+        if self._last_counter is not None:
+            step = (counter - self._last_counter) & 0xFFFFFFFF
+            if 1 < step < 0x80000000:       # a step backwards is a FEC restart, not a loss
+                self.lost_frames += step - 1
+        self._last_counter = counter
+
+    def add(self, frame):
+        """
+        Hits are collected and counted in batches: one bincount over the whole array costs
+        about as much as counting 100,000 hits one by one.
+        """
+        ch = (frame.vmm.astype(np.int64) % N_VMM) * N_CH + frame.channel % N_CH
+        self._pending.append((ch, frame.adc & 0x3FF, frame.tdc & 0xFF, (frame.bcid & 0xFFF) >> 5,
+                              frame.over_threshold))
+        self._n_pending += len(ch)
+        if self._n_pending >= BATCH_HITS:
+            self._count()
+
+    def _count(self):
+        if not self._pending:
+            return
+        ch, adc, tdc, bcid, over = (np.concatenate(parts) for parts in zip(*self._pending))
+        self._pending, self._n_pending = [], 0
+        for hist, bins in ((self._ch_adc, adc), (self._ch_tdc, tdc), (self._ch_bcid, bcid)):
+            flat = ch * hist.shape[2] + bins
+            if len(flat) * 8 < hist.size:       # few hits: count only those
+                index, count = np.unique(flat, return_counts=True)
+                hist.reshape(-1)[index] += count
+            else:
+                hist += np.bincount(flat, minlength=hist.size).reshape(hist.shape)
+        self._ch_over_threshold += np.bincount(
+            ch, weights=over, minlength=N_VMM * N_CH).astype(np.int64).reshape(N_VMM, N_CH)
+
+    # ── per channel (counts everything still pending first) ─────────────────
+
+    @property
+    def ch_adc(self) -> np.ndarray:
+        self._count()
+        return self._ch_adc
+
+    @property
+    def ch_tdc(self) -> np.ndarray:
+        self._count()
+        return self._ch_tdc
+
+    @property
+    def ch_bcid(self) -> np.ndarray:
+        self._count()
+        return self._ch_bcid
+
+    @property
+    def ch_over_threshold(self) -> np.ndarray:
+        self._count()
+        return self._ch_over_threshold
+
+    # ── per VMM ──────────────────────────────────────────────────────────────
+
+    @property
+    def hits(self) -> np.ndarray:
+        """Hits per VMM and channel."""
+        return self.ch_adc.sum(axis=2)
+
+    @property
+    def adc(self) -> np.ndarray:
+        return self.ch_adc.sum(axis=1)
+
+    @property
+    def tdc(self) -> np.ndarray:
+        return self.ch_tdc.sum(axis=1)
+
+    @property
+    def bcid(self) -> np.ndarray:
+        return self.ch_bcid.sum(axis=1)
+
+    @property
+    def channel_adc(self) -> np.ndarray:
+        """[vmm, ADC bin of 16 counts, channel]"""
+        return self.ch_adc.reshape(N_VMM, N_CH, 64, 16).sum(axis=3).transpose(0, 2, 1)
+
+    @property
+    def over_threshold(self) -> np.ndarray:
+        return self.ch_over_threshold.sum(axis=1)
 
 
-class HistogramAccumulator:
-    """Thread-safe rolling histograms for the live dashboard."""
+class Histograms:
+    """Thread-safe collection of histograms for all FECs."""
 
-    def __init__(self, n_vmm: int = 16, n_ch: int = 64):
-        self.n_vmm = n_vmm
-        self.n_ch  = n_ch
+    def __init__(self):
         self._lock = threading.Lock()
         self.reset()
 
     def reset(self):
-        with self._lock if hasattr(self, "_lock") else _null_ctx():
-            self.adc_counts   = np.zeros(1024, dtype=np.int64)
-            self.ch_occ       = np.zeros((self.n_vmm, self.n_ch), dtype=np.int64)
-            self.ot_counts    = np.zeros(self.n_vmm, dtype=np.int64)
-            self.adc_per_vmm  = np.zeros((self.n_vmm, 1024), dtype=np.int64)
-            # ch_adc_2d[vmm][adc_bin][channel] — 64 adc bins (16 counts/bin)
-            self.ch_adc_2d    = np.zeros((self.n_vmm, 64, self.n_ch), dtype=np.int64)
-            # bcid_per_vmm: 128 bins (12-bit BCID, 32 counts/bin)
-            self.bcid_per_vmm = np.zeros((self.n_vmm, 128), dtype=np.int64)
-            # tdc_per_vmm: full 256-bin TDC histogram (8-bit)
-            self.tdc_per_vmm  = np.zeros((self.n_vmm, 256), dtype=np.int64)
-            self.total_hits   = 0
-            self.total_frames = 0
-            self._rate_times  = collections.deque()
-            self.start_time   = time.time()
-
-    def add_frame(self, hits: list[dict]):
-        now = time.time()
         with self._lock:
-            self.total_frames += 1
-            cutoff = now - RATE_WINDOW
-            for h in hits:
-                self.total_hits += 1
-                adc = min(h["adc"], 1023)
-                self.adc_counts[adc] += 1
-                vmm = h["vmm"] % self.n_vmm
-                ch  = h["channel"] % self.n_ch
-                self.ch_occ[vmm, ch] += 1
-                if h["ot"]:
-                    self.ot_counts[vmm] += 1
-                self._rate_times.append(now)
-                self.adc_per_vmm[vmm, adc] += 1
-                adc_bin = adc >> 4   # 64 bins, 16 ADC counts each
-                self.ch_adc_2d[vmm, adc_bin, ch] += 1
-                self.bcid_per_vmm[vmm, h["bcid"] >> 5] += 1  # 128 bins
-                self.tdc_per_vmm[vmm, h["tdc"]] += 1
-            while self._rate_times and self._rate_times[0] < cutoff:
-                self._rate_times.popleft()
+            self._fecs: dict[int, FecHistograms] = {}
+            self._senders: dict[str, dict] = {}     # IP → {"frames", "ids": FEC IDs in its data}
+            self._recent: deque[list] = deque()     # [second, hits]
+            # [second, {FEC ID: hits per VMM}], for the rate per VMM over time
+            self._per_vmm: deque[list] = deque(maxlen=RATE_HISTORY)
+            self.total_hits = 0
+            self.start_time = time.time()
+            self.stop_time: float | None = None
 
-    def snapshot(self) -> dict:
-        now = time.time()
+    def resume(self):
+        """Continue filling after a pause. A jump of the frame counter in between is not a loss."""
         with self._lock:
-            elapsed = max(now - self.start_time, 1e-3)
-            rate = len(self._rate_times) / min(elapsed, RATE_WINDOW)
-            # Only include VMMs that have recorded at least one hit
-            active = [v for v in range(self.n_vmm)
-                      if self.adc_per_vmm[v].sum() > 0]
+            for fec in self._fecs.values():
+                fec.new_sequence()
+            self._recent.clear()
+            self.start_time = time.time()
+            self.stop_time = None
+
+    def freeze(self):
+        """Stop the clock when data taking ends; the histograms stay available."""
+        with self._lock:
+            self.stop_time = time.time()
+
+    def add(self, frame, sender: str | None = None):
+        now = int(time.time())
+        with self._lock:
+            if sender is not None:
+                source = self._senders.setdefault(sender, {"frames": 0, "ids": set()})
+                source["frames"] += 1
+                source["ids"].add(frame.fec_id)
+            fec = self._fecs.get(frame.fec_id)
+            if fec is None:
+                fec = self._fecs[frame.fec_id] = FecHistograms()
+            fec.count_frame(frame.counter)
+            if frame.n_hits:
+                fec.add(frame)
+            self.total_hits += frame.n_hits
+            if frame.n_hits:
+                if not self._per_vmm or self._per_vmm[-1][0] != now:
+                    self._per_vmm.append([now, {}])
+                second = self._per_vmm[-1][1]
+                counts = np.bincount(frame.vmm % N_VMM, minlength=N_VMM)
+                if frame.fec_id in second:
+                    second[frame.fec_id] += counts
+                else:
+                    second[frame.fec_id] = counts
+            if self._recent and self._recent[-1][0] == now:
+                self._recent[-1][1] += frame.n_hits
+            else:
+                self._recent.append([now, frame.n_hits])
+            while self._recent[0][0] <= now - RATE_WINDOW - 1:
+                self._recent.popleft()
+
+    def _rate(self) -> float:
+        if self.stop_time is not None:
+            return 0.0
+        now = time.time()
+        # whole seconds only, so the current partial second does not pull the rate down
+        hits = sum(n for second, n in self._recent if now - RATE_WINDOW - 1 < second <= now - 1)
+        return hits / min(RATE_WINDOW, max(now - self.start_time, 1.0))
+
+    def summary(self) -> dict:
+        with self._lock:
             return {
-                "running":      True,
-                "total_hits":   int(self.total_hits),
-                "total_frames": int(self.total_frames),
-                "hit_rate_hz":  round(rate, 1),
-                "elapsed_s":    round(elapsed, 1),
-                "adc":          self.adc_counts.tolist(),
-                "ch_occ":       self.ch_occ.tolist(),
-                "ot_per_vmm":   self.ot_counts.tolist(),
-                # per-VMM spectra (only active VMMs)
-                "adc_per_vmm":  {str(v): self.adc_per_vmm[v].tolist() for v in active},
-                "ch_adc_2d":    {str(v): self.ch_adc_2d[v].tolist() for v in active},
-                "bcid_per_vmm": {str(v): self.bcid_per_vmm[v].tolist() for v in active},
-                "tdc_per_vmm":  {str(v): self.tdc_per_vmm[v].tolist() for v in active},
+                "total_hits": self.total_hits,
+                "total_frames": sum(f.frames for f in self._fecs.values()),
+                "lost_frames": sum(f.lost_frames for f in self._fecs.values()),
+                "hit_rate_hz": round(self._rate(), 1),
+                "elapsed_s": round((self.stop_time or time.time()) - self.start_time, 1),
             }
 
+    def per_sender(self) -> dict[str, dict]:
+        """Frames, lost frames and hits per sender IP, i.e. per FEC."""
+        with self._lock:
+            return {ip: {"frames": s["frames"],
+                         "lost_frames": sum(self._fecs[i].lost_frames for i in s["ids"]),
+                         "hits": int(sum(self._fecs[i].adc.sum() for i in s["ids"]))}
+                    for ip, s in self._senders.items()}
 
-class _null_ctx:
-    def __enter__(self): return self
-    def __exit__(self, *a): pass
+    def snapshot(self) -> dict:
+        result = self.summary()
+        with self._lock:
+            sums = {fec_id: (f.hits, f.adc, f.channel_adc, f.bcid, f.tdc, f.over_threshold)
+                    for fec_id, f in sorted(self._fecs.items())}
+        active = [(vmm_key(fec_id, v), arrays, v)
+                  for fec_id, arrays in sums.items() for v in range(N_VMM) if arrays[0][v].any()]
+        total = sum((arrays[1].sum(axis=0) for arrays in sums.values()), np.zeros(1024, np.int64))
+        result |= {
+            "adc": total.tolist(),
+            "channels_per_vmm": {k: a[0][v].tolist() for k, a, v in active},
+            "over_threshold": {k: int(a[5][v]) for k, a, v in active},
+            "adc_per_vmm": {k: a[1][v].tolist() for k, a, v in active},
+            "ch_adc_2d": {k: a[2][v].tolist() for k, a, v in active},
+            "bcid_per_vmm": {k: a[3][v].tolist() for k, a, v in active},
+            "tdc_per_vmm": {k: a[4][v].tolist() for k, a, v in active},
+            "rate_per_vmm": self.rate_per_vmm(),
+        }
+        return result
+
+    # ── saving and loading ───────────────────────────────────────────────────
+
+    def export(self) -> dict[str, np.ndarray]:
+        """Copy of everything, for numpy.savez; read back with from_export."""
+        with self._lock:
+            arrays = {}
+            for fec_id, f in self._fecs.items():
+                arrays |= {f"fec{fec_id}_adc": f.ch_adc.copy(), f"fec{fec_id}_tdc": f.ch_tdc.copy(),
+                           f"fec{fec_id}_bcid": f.ch_bcid.copy(), f"fec{fec_id}_over": f.ch_over_threshold.copy()}
+            seconds = [second for second, _ in self._per_vmm]
+            arrays["rate_t"] = np.array(seconds, np.int64)
+            for fec_id in self._fecs:
+                arrays[f"rate{fec_id}"] = np.array(
+                    [counts.get(fec_id, np.zeros(N_VMM, np.int64)) for _, counts in self._per_vmm],
+                    np.int64).reshape(len(seconds), N_VMM)
+            meta = {"version": 1, "total_hits": self.total_hits, "start_time": self.start_time,
+                    "stop_time": self.stop_time or time.time(),
+                    "fecs": {str(i): {"frames": f.frames, "lost_frames": f.lost_frames} for i, f in self._fecs.items()},
+                    "senders": {ip: {"frames": v["frames"], "ids": sorted(v["ids"])} for ip, v in self._senders.items()}}
+        arrays["meta"] = np.array(json.dumps(meta))
+        return arrays
+
+    @classmethod
+    def from_export(cls, arrays, base=None, start: float | None = None, stop: float | None = None) -> "Histograms":
+        """
+        Frozen histograms from export(). base: an earlier export of the same filling, subtracted,
+        which gives the content of one subrun from the sums saved after each subrun.
+        """
+        meta = json.loads(str(arrays["meta"][()]))
+        old = json.loads(str(base["meta"][()])) if base is not None else None
+        h = cls()
+        for key, values in meta["fecs"].items():
+            fec_id, f = int(key), FecHistograms()
+            for name, target in (("adc", f._ch_adc), ("tdc", f._ch_tdc), ("bcid", f._ch_bcid),
+                                 ("over", f._ch_over_threshold)):
+                target += arrays[f"fec{fec_id}_{name}"]
+                if old is not None and f"fec{fec_id}_{name}" in base:
+                    target -= base[f"fec{fec_id}_{name}"]
+            f.frames, f.lost_frames = values["frames"], values["lost_frames"]
+            if old is not None and key in old["fecs"]:
+                f.frames -= old["fecs"][key]["frames"]
+                f.lost_frames -= old["fecs"][key]["lost_frames"]
+            h._fecs[fec_id] = f
+        for ip, v in meta["senders"].items():
+            frames = v["frames"] - (old["senders"].get(ip, {}).get("frames", 0) if old else 0)
+            h._senders[ip] = {"frames": frames, "ids": set(v["ids"])}
+        h.total_hits = meta["total_hits"] - (old["total_hits"] if old else 0)
+        h.start_time = start if start is not None else old["stop_time"] if old else meta["start_time"]
+        h.stop_time = stop if stop is not None else meta["stop_time"]
+        seconds = arrays["rate_t"]
+        for i, second in enumerate(seconds):
+            if h.start_time - 1 <= second <= h.stop_time:
+                h._per_vmm.append([int(second), {int(k[4:]): arrays[k][i].copy() for k in arrays
+                                                 if k.startswith("rate") and k != "rate_t"}])
+        return h
+
+    def hits_per_channel(self) -> tuple[dict[int, np.ndarray], dict[str, set[int]]]:
+        """Hits per FEC ID as [vmm, channel], and the FEC IDs seen from each sender IP."""
+        with self._lock:
+            return ({fec_id: f.hits.copy() for fec_id, f in self._fecs.items()},
+                    {ip: set(s["ids"]) for ip, s in self._senders.items()})
+
+    def rate_per_vmm(self) -> dict:
+        """
+        Hits per second of each VMM over the last minutes: {"t": [seconds], "hz": {key: [...]}}.
+        Whole seconds only; seconds without hits count as 0 while data is being taken.
+        """
+        with self._lock:
+            history = [(second, {k: v.copy() for k, v in counts.items()}) for second, counts in self._per_vmm]
+            end = int(self.stop_time) if self.stop_time is not None else int(time.time()) - 1
+        history = [(second, counts) for second, counts in history if second <= end]
+        if not history:
+            return {"t": [], "hz": {}}
+        first = max(history[0][0], end - RATE_HISTORY + 1)
+        times = list(range(first, end + 1))
+        rates: dict[str, list[int]] = {}
+        for second, counts in history:
+            if second < first:
+                continue
+            for fec_id, per_vmm in counts.items():
+                for vmm in np.flatnonzero(per_vmm):
+                    rates.setdefault(vmm_key(fec_id, int(vmm)), [0] * len(times))[second - first] = int(per_vmm[vmm])
+        return {"t": times, "hz": dict(sorted(rates.items(), key=lambda kv: tuple(map(int, kv[0].split("."))))) }
+
+    def channel(self, fec_id: int, vmm: int, channel: int) -> dict:
+        """Spectra of one channel; all zero if it has no hits."""
+        with self._lock:
+            f = self._fecs.get(fec_id)
+            if f is None:
+                adc, tdc, bcid, over = np.zeros(1024), np.zeros(256), np.zeros(128), 0
+            else:
+                adc, tdc = f.ch_adc[vmm, channel].copy(), f.ch_tdc[vmm, channel].copy()
+                bcid, over = f.ch_bcid[vmm, channel].copy(), int(f.ch_over_threshold[vmm, channel])
+        hits = int(adc.sum())
+
+        def stats(counts, scale=1):
+            if not hits:
+                return None, None
+            x = (np.arange(len(counts)) + (0.5 if scale > 1 else 0)) * scale
+            mean = float((counts * x).sum() / hits)
+            return round(mean, 1), round(float(np.sqrt(max((counts * (x - mean) ** 2).sum() / hits, 0))), 1)
+
+        adc_mean, adc_rms = stats(adc)
+        tdc_mean, tdc_rms = stats(tdc)
+        return {"fec": fec_id, "vmm": vmm, "channel": channel, "hits": hits, "over_threshold": over,
+                "adc_mean": adc_mean, "adc_rms": adc_rms, "tdc_mean": tdc_mean, "tdc_rms": tdc_rms,
+                "adc": adc.astype(int).tolist(), "tdc": tdc.astype(int).tolist(),
+                "bcid": bcid.astype(int).tolist()}
 
 
 class AcqMonitor:
-    """Sniffs UDP traffic on DATA_PORT and feeds the histogram accumulator."""
+    """Listens on the data port in a background thread while acquisition is on."""
 
     def __init__(self):
+        self.hist = Histograms()
         self._thread: threading.Thread | None = None
-        self._stop_evt = threading.Event()
-        self.hist = HistogramAccumulator()
-        # Debug counters (updated by the listener thread, read by endpoints)
-        self._dbg_lock         = threading.Lock()
-        self._pkts_received    = 0
-        self._pkts_id_ok       = 0
-        self._pkts_id_mismatch = 0
-        self._records_total    = 0
-        self._records_hits     = 0
-        self._records_markers  = 0
-        self._last_pkt_size    = 0
-        self._last_data_id_hex = "—"
-        self._last_hit_sample  = None   # last decoded hit dict
-        # pcapng WebSocket subscriber state
-        self._pcap_lock   = threading.Lock()
-        self._pcap_clients: set = set()         # asyncio.Queue instances
-        self._pcap_loop   = None                # asyncio event loop
+        self._stop = threading.Event()
+        # Called with (datagram, sender) for everything received; used by the built-in recorder
+        self.sink = None
+        # Called with (decoded frame, sender IP); used by the calibrations
+        self.frame_sink = None
+        self._debug = {}
+        self._reset_debug()
 
-    def start(self, config: dict):
-        if self._thread and self._thread.is_alive():
+    def _reset_debug(self):
+        self._debug = {"pkts_received": 0, "pkts_id_ok": 0, "pkts_id_mismatch": 0,
+                       "records_total": 0, "records_hits": 0, "records_markers": 0,
+                       "last_pkt_size": 0, "last_error": None, "last_hit": None}
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self, reset: bool = True):
+        """
+        Start listening. Raises OSError if the port is unavailable.
+        reset: clear the histograms; otherwise continue to fill them (next subrun of a run).
+        """
+        if self.running:
             return
-        self._stop_evt.clear()
-        self.hist.reset()
-        with self._dbg_lock:
-            self._pkts_received = self._pkts_id_ok = self._pkts_id_mismatch = 0
-            self._records_total = self._records_hits = self._records_markers = 0
-            self._last_pkt_size = 0
-            self._last_data_id_hex = "—"
-            self._last_hit_sample = None
-        self._thread = threading.Thread(target=self._run, daemon=True)
+        sock = self._open_socket()      # bind here, so that a failure reaches the caller
+        self._stop.clear()
+        self._reset_debug()
+        if reset:
+            self.hist.reset()
+        else:
+            self.hist.resume()
+        self._thread = threading.Thread(target=self._run, args=(sock,), daemon=True)
         self._thread.start()
-        log.info("AcqMonitor started on UDP port %d", DATA_PORT)
 
     def stop(self):
-        self._stop_evt.set()
+        self._stop.set()
         if self._thread:
             self._thread.join(timeout=3)
-        log.info("AcqMonitor stopped — pkts=%d id_ok=%d hits=%d markers=%d",
-                 self._pkts_received, self._pkts_id_ok,
-                 self._records_hits, self._records_markers)
+            self.hist.freeze()
+        self._thread = None
 
-    def register_pcap_client(self, queue, loop) -> None:
-        with self._pcap_lock:
-            self._pcap_clients.add(queue)
-            self._pcap_loop = loop
+    @staticmethod
+    def _open_socket() -> socket.socket:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if hasattr(socket, "SO_REUSEPORT"):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        size = RECEIVE_BUFFER
+        while size >= 1 << 20:          # take the largest buffer the system allows
+            try:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, size)
+                break
+            except OSError:
+                size //= 2
+        try:
+            sock.bind(("", settings.data_port))
+        except OSError:
+            sock.close()
+            raise
+        sock.settimeout(0.2)
+        return sock
 
-    def unregister_pcap_client(self, queue) -> None:
-        with self._pcap_lock:
-            self._pcap_clients.discard(queue)
+    def _run(self, sock: socket.socket):
+        with sock:
+            while not self._stop.is_set():
+                try:
+                    data, address = sock.recvfrom(65535)
+                except TimeoutError:
+                    continue
+                try:
+                    self._process(data, address)
+                except Exception:
+                    log.exception("Error while processing a data frame")
+
+    def _process(self, data: bytes, address: tuple[str, int]):
+        debug = self._debug
+        debug["pkts_received"] += 1
+        debug["last_pkt_size"] = len(data)
+        if self.sink:
+            self.sink(data, address)
+        try:
+            frame = decode_frame(data)
+        except NotSRSData as exc:
+            debug["pkts_id_mismatch"] += 1
+            debug["last_error"] = str(exc)
+            return
+        if frame is None:
+            return
+        debug["pkts_id_ok"] += 1
+        debug["records_total"] += frame.n_records
+        debug["records_hits"] += frame.n_hits
+        debug["records_markers"] += frame.n_records - frame.n_hits
+        if frame.n_hits:
+            debug["last_hit"] = {"fec": frame.fec_id, "vmm": int(frame.vmm[-1]),
+                                 "channel": int(frame.channel[-1]), "adc": int(frame.adc[-1]),
+                                 "bcid": int(frame.bcid[-1]), "tdc": int(frame.tdc[-1]),
+                                 "ot": int(frame.over_threshold[-1])}
+        self.hist.add(frame, address[0])
+        if self.frame_sink:
+            self.frame_sink(frame, address[0])
 
     def snapshot(self) -> dict:
-        if not (self._thread and self._thread.is_alive()):
-            return {"running": False, "total_hits": 0, "total_frames": 0,
-                    "hit_rate_hz": 0, "elapsed_s": 0,
-                    "adc": [], "ch_occ": [], "ot_per_vmm": []}
-        return self.hist.snapshot()
+        return {"running": self.running, **self.hist.snapshot()}
+
+    def per_sender(self) -> dict[str, dict]:
+        return self.hist.per_sender()
+
+    def channel(self, fec_id: int, vmm: int, channel: int) -> dict:
+        return self.hist.channel(fec_id, vmm, channel)
 
     def debug_snapshot(self) -> dict:
-        with self._dbg_lock:
-            return {
-                "running":           bool(self._thread and self._thread.is_alive()),
-                "pkts_received":     self._pkts_received,
-                "pkts_id_ok":        self._pkts_id_ok,
-                "pkts_id_mismatch":  self._pkts_id_mismatch,
-                "records_total":     self._records_total,
-                "records_hits":      self._records_hits,
-                "records_markers":   self._records_markers,
-                "last_pkt_size":     self._last_pkt_size,
-                "last_data_id_hex":  self._last_data_id_hex,
-                "last_hit":          self._last_hit_sample,
-            }
-
-    def _run(self):
-        try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            try:
-                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
-            except AttributeError:
-                pass
-            sock.bind(("", DATA_PORT))
-            sock.settimeout(0.5)
-            log.info("Listening for SRS data on UDP port %d", DATA_PORT)
-
-            while not self._stop_evt.is_set():
-                try:
-                    data, addr = sock.recvfrom(65535)
-                except socket.timeout:
-                    continue
-                self._process_packet(data)
-        except Exception:
-            log.exception("AcqMonitor error")
-        finally:
-            try:
-                sock.close()
-            except Exception:
-                pass
-
-    def _process_packet(self, data: bytes):
-        with self._dbg_lock:
-            self._pkts_received += 1
-            self._last_pkt_size = len(data)
-
-        if len(data) < SRS_HEADER_LEN:
-            return
-
-        frame_counter = struct.unpack_from(">I", data, 0)[0]
-        raw_id_word   = struct.unpack_from(">I", data, 4)[0]
-        data_id       = raw_id_word >> 8   # top 3 bytes
-
-        with self._dbg_lock:
-            self._last_data_id_hex = hex(raw_id_word)
-
-        if data_id != SRS_DATA_ID:
-            with self._dbg_lock:
-                self._pkts_id_mismatch += 1
-            log.debug("Unknown data_id %s (expected 0x%x), pkt %dB",
-                      hex(raw_id_word), SRS_DATA_ID, len(data))
-            return
-
-        with self._dbg_lock:
-            self._pkts_id_ok += 1
-
-        hits = []
-        offset = SRS_HEADER_LEN
-        n_records = 0
-        n_markers = 0
-
-        while offset + SRS_HIT_LEN <= len(data):
-            d1 = struct.unpack_from(">I", data, offset)[0]
-            d2 = struct.unpack_from(">H", data, offset + 4)[0]
-            hit = _decode_hit(d1, d2)
-            if hit is not None:
-                hits.append(hit)
-            else:
-                n_markers += 1
-            n_records += 1
-            offset += SRS_HIT_LEN
-
-        with self._dbg_lock:
-            self._records_total   += n_records
-            self._records_hits    += len(hits)
-            self._records_markers += n_markers
-            if hits:
-                self._last_hit_sample = hits[-1]
-
-        if hits:
-            self.hist.add_frame(hits)
-        elif n_records > 0:
-            # Frame with only markers (trigger records, no actual hits) — still count it
-            self.hist.add_frame([])
-
-        # Forward raw packet to any pcapng WebSocket subscribers
-        with self._pcap_lock:
-            if self._pcap_clients and self._pcap_loop:
-                ts_us = int(time.time() * 1_000_000)
-                payload = (ts_us, bytes(data))
-                for q in list(self._pcap_clients):
-                    try:
-                        self._pcap_loop.call_soon_threadsafe(q.put_nowait, payload)
-                    except Exception:
-                        pass
+        return {"running": self.running, **self._debug}
 
 
-# Application-global monitor
-_monitor: AcqMonitor | None = None
+_monitor = AcqMonitor()
 
 
 def get_monitor() -> AcqMonitor:
-    global _monitor
-    if _monitor is None:
-        _monitor = AcqMonitor()
     return _monitor
