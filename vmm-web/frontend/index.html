@@ -399,13 +399,26 @@
           <label for="ch-vmm">VMM</label><select id="ch-vmm"><option value="">no data yet</option></select>
           <label for="ch-num">Channel</label>
           <button id="ch-prev" title="Previous channel">◀</button><input type="number" id="ch-num" min="0" max="63" value="0"><button id="ch-next" title="Next channel">▶</button>
+          <label for="ch-count">Show</label><select id="ch-count"><option value="1">1 channel</option><option value="4">4 channels</option></select>
+          <label for="ch-quantity">Plot</label><select id="ch-quantity">
+            <option value="all">ADC, TDC and BCID</option><option value="adc">Charge (ADC)</option>
+            <option value="tdc">Fine time (TDC)</option><option value="bcid">Coarse time (BCID)</option></select>
+          <label for="ch-rebin">Rebin</label><select id="ch-rebin" title="Number of bins added up into one"><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option></select>
+          <label><input type="checkbox" id="ch-log"> Log</label>
+          <label title="Otherwise only the part with hits"><input type="checkbox" id="ch-full"> Full range</label>
+        </div>
+        <div class="toolbar ch-tools">
+          <button id="ch-png-btn" disabled title="Save the spectra shown here as one picture">Plot to file</button>
+          <button id="ch-csv-btn" disabled title="Save the spectra shown here as a table, over their full range">Data to file</button>
+          <button id="ch-clear-btn" title="Clears the histograms of all channels, like Reset histograms">Clear all histograms</button>
           <span class="note" id="ch-info">Click a channel in a heatmap or in Hits per channel.</span>
         </div>
         <div class="monitor-grid ch-grid">
           <div class="plot-box"><div class="plot-title">Hits per channel (click to choose)</div><div id="plot-chv-hits" style="height:220px"></div></div>
-          <div class="plot-box"><div class="plot-title">Charge (ADC)</div><div id="plot-chv-adc" style="height:220px"></div></div>
-          <div class="plot-box"><div class="plot-title">Fine time (TDC)</div><div id="plot-chv-tdc" style="height:220px"></div></div>
-          <div class="plot-box"><div class="plot-title">Coarse time (BCID)</div><div id="plot-chv-bcid" style="height:220px"></div></div>
+          <div class="plot-box" hidden><div class="plot-title"></div><div id="plot-chv-0" style="height:220px"></div></div>
+          <div class="plot-box" hidden><div class="plot-title"></div><div id="plot-chv-1" style="height:220px"></div></div>
+          <div class="plot-box" hidden><div class="plot-title"></div><div id="plot-chv-2" style="height:220px"></div></div>
+          <div class="plot-box" hidden><div class="plot-title"></div><div id="plot-chv-3" style="height:220px"></div></div>
         </div>
       </div>
 

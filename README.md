@@ -165,6 +165,14 @@ The histograms add up over the whole run. Channel occupancy above shows one nois
 
 The **Channel** panel on the Live monitor tab shows the charge (ADC), fine time (TDC) and coarse time (BCID) spectra of one channel, with its hits, means and its mask, trim and test pulse in the active configuration. Choose the VMM and channel there, step with ◀ ▶, or click a channel in *Channel occupancy*, in a *Channel × ADC* heatmap or in *Hits per channel*. The spectra add up like the other histograms and are cleared with them.
 
+The plots follow the plot window of the BabyMIND front-end program:
+
+- **Show** *4 channels*: the chosen channel and the next three, in one quantity; ◀ ▶ then step by four.
+- **Plot**: ADC, TDC and BCID together (one channel only), or one of them.
+- **Rebin** adds up 2 to 16 bins into one, **Log** makes the hits axis logarithmic, and **Full range** shows the whole range instead of the part with hits.
+- **Plot to file** saves the shown spectra as one PNG picture, **Data to file** as a CSV table with the chosen binning. The reference is in the picture only.
+- **Clear all histograms** is the same as *Reset histograms*: it clears every channel, not only the shown ones.
+
 #### Detector strips
 
 *Detector strips* on the Live monitor tab shows the hits per strip of every detector plane. The map is written like the options of convertFile, so the text of your convertFile command can be pasted under *Strip map…*:
