@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from acquisition.archive import run_config, run_folder
 from api.deps import CONTROL, MANUAL
-from config import history
+from config import folder, history
 from config.manager import list_configs, load_config, save_config
 from core.state import DaqError
 from run import store
@@ -38,6 +38,34 @@ def _active() -> dict:
 @router.get("/list")
 def get_config_list():
     return list_configs()
+
+
+class FolderRequest(BaseModel):
+    folder: str
+
+
+@router.get("/folder")
+def get_folder():
+    return folder.info()
+
+
+@router.put("/folder", dependencies=CONTROL)
+def put_folder(req: FolderRequest):
+    try:
+        return folder.choose(req.folder)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.get("/browse", dependencies=CONTROL)
+def get_browse(path: str = ""):
+    """Folders on the DAQ PC; only for the window with control, which may also choose one."""
+    try:
+        return folder.browse(path)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc))
 
 
 @router.get("/active")

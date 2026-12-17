@@ -6,14 +6,20 @@ from pathlib import Path
 _WEB_DIR = Path(__file__).resolve().parents[2]      # …/SNUSRS/vmm-web
 
 
+def vmmsc_config_dir() -> Path | None:
+    """The configs folder of a vmmsc checkout inside or next to SNUSRS."""
+    repo = _WEB_DIR.parent
+    candidates = [repo / "vmmsc" / "configs", repo.parent / "vmmsc" / "configs"]
+    return next((c for c in candidates if c.is_dir()), None)
+
+
 def _find_config_dir() -> Path:
-    """SNUSRS_CONFIG_DIR, else the configs folder of a vmmsc checkout inside or next to SNUSRS."""
+    """SNUSRS_CONFIG_DIR, else the vmmsc configs folder. The folder chosen in the interface replaces
+    the second at the start (config/folder.py)."""
     env = os.environ.get("SNUSRS_CONFIG_DIR")
     if env:
         return Path(env).expanduser()
-    repo = _WEB_DIR.parent
-    candidates = [repo / "vmmsc" / "configs", repo.parent / "vmmsc" / "configs"]
-    return next((c for c in candidates if c.is_dir()), _WEB_DIR / "configs")
+    return vmmsc_config_dir() or _WEB_DIR / "configs"
 
 
 def _int(name: str, default: int) -> int:

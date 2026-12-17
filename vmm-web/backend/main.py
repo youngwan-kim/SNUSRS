@@ -27,6 +27,7 @@ from api.routes_processing import router as processing_router
 from api.routes_run import router as run_router
 from api.routes_state import router as state_router
 from calibration.controller import calibration
+from config import folder as config_folder
 from core.auth import AccessDenied
 from core.command_log import command_log
 from core.housekeeping import housekeeping
@@ -40,6 +41,7 @@ from run.processing import processor
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    config_folder.restore()
     notifier.start()        # first, so that it sees the messages of recover()
     run.recover()
     strips.load()
