@@ -137,6 +137,8 @@ For the two-plane cases, enter this under *Strip map…* on the Live monitor:
 
 ![Configuration tab with the FEC, hybrid and VMM registers](docs/images/config.png)
 
+**Folder…** on the Configuration tab chooses the folder of the configuration files on the DAQ PC: one click on a known one (vmmsc, the simulator's, or one used before), or browse to another and press *Use this folder*. The choice is kept for the next start. `SNUSRS_CONFIG_DIR`, if set when the server starts, takes its place.
+
 The **Configuration** tab holds the registers of every FEC, hybrid and VMM. Rest the mouse on a register name to see what it does. **Configure** sends the configuration to the FECs, **Save** writes it to a file.
 
 #### Configuration history

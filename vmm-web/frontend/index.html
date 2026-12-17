@@ -214,6 +214,8 @@
     <!-- ── Config page ─────────────────────────────────────────── -->
     <div class="page" id="page-config">
       <div class="toolbar">
+        <button id="cfg-folder-btn" disabled title="Folder of the configuration files on the DAQ PC">Folder…</button>
+        <span class="cfg-folder" id="cfg-folder" title="Configuration folder"></span>
         <select id="cfg-file-select" style="min-width:240px"></select>
         <button id="cfg-load-btn" class="primary">Load</button>
         <button id="cfg-new-btn">New Default</button>
@@ -588,6 +590,27 @@
   </form>
 </dialog>
 
+<dialog id="folder-dialog">
+  <h2>Configuration folder</h2>
+  <p class="note">Configuration files are read from and saved in this folder on the DAQ PC. It is kept for the
+    next start.</p>
+  <p class="note" id="folder-fixed" hidden>SNUSRS_CONFIG_DIR was set when the server started: at the next start
+    that folder is used again.</p>
+  <div id="folder-offers" class="folder-offers"></div>
+  <div class="toolbar folder-nav">
+    <button id="folder-up" title="Folder above">↑</button>
+    <button id="folder-home" title="Home folder">Home</button>
+    <input type="text" id="folder-path" spellcheck="false" aria-label="Folder">
+    <button id="folder-go">Go</button>
+  </div>
+  <ul id="folder-list" class="folder-list"></ul>
+  <p class="note" id="folder-note"></p>
+  <div class="dialog-buttons">
+    <button id="folder-use" class="primary">Use this folder</button>
+    <form method="dialog" style="display:inline"><button>Cancel</button></form>
+  </div>
+</dialog>
+
 <dialog id="cfgh-dialog">
   <h2>Configuration history and compare</h2>
   <p class="note">Every configuration sent to the FECs is kept. Compare any two: sent ones, the configuration
@@ -673,6 +696,7 @@
 <script src="/static/js/access.js"></script>
 <script src="/static/js/menu.js"></script>
 <script src="/static/js/config_panel.js"></script>
+<script src="/static/js/config_folder.js"></script>
 <script src="/static/js/chmap_panel.js"></script>
 <script src="/static/js/fec_panel.js"></script>
 <script src="/static/js/monitor.js"></script>
