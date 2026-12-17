@@ -81,7 +81,7 @@ def browse(path: str = "") -> dict:
         folder = Path.home()
     folder = folder.resolve()
     try:
-        folders = sorted((p.name for p in folder.iterdir() if p.is_dir() and not p.name.startswith(".")),
+        folders = sorted((p.name for p in folder.iterdir() if p.is_dir() and not p.name.startswith((".", "__"))),
                          key=str.lower)
     except OSError as exc:
         raise PermissionError(f"Cannot read {folder}: {exc.strerror}") from None

@@ -8,7 +8,7 @@ async function showConfigFolder() {
   try {
     _fd.info = await apiGet('/api/config/folder');
     const label = _fdEl('cfg-folder');
-    label.textContent = _fd.info.folder;
+    label.textContent = '\u200e' + _fd.info.folder + '\u200e';   // shortened at the start, but read left to right
     label.title = `Configuration folder: ${_fd.info.folder} (${_plural(_fd.info.files, 'file')})`;
   } catch (e) { /* the file list reports problems with the server */ }
 }
