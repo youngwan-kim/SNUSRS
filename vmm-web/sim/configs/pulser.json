@@ -1,0 +1,415 @@
+{
+ "fecs": [
+  {
+   "fec": 1,
+   "description": "Simulator, case pulser: test pulses on every channel",
+   "ip_fec": "127.0.0.1",
+   "ip_daq": "127.0.0.1",
+   "hybrids": [
+    {
+     "hybrid": 0,
+     "vmm0": {
+      "sg": 2,
+      "sm5_sm0": 67,
+      "sdt": 220,
+      "sdp10": 300,
+      "s10b": 1,
+      "sbip": 1,
+      "channel00": {
+       "st": 1
+      },
+      "channel01": {
+       "st": 1
+      },
+      "channel02": {
+       "st": 1
+      },
+      "channel03": {
+       "st": 1
+      },
+      "channel04": {
+       "st": 1
+      },
+      "channel05": {
+       "st": 1
+      },
+      "channel06": {
+       "st": 1
+      },
+      "channel07": {
+       "st": 1
+      },
+      "channel08": {
+       "st": 1
+      },
+      "channel09": {
+       "st": 1
+      },
+      "channel10": {
+       "st": 1
+      },
+      "channel11": {
+       "st": 1
+      },
+      "channel12": {
+       "st": 1
+      },
+      "channel13": {
+       "st": 1
+      },
+      "channel14": {
+       "st": 1
+      },
+      "channel15": {
+       "st": 1
+      },
+      "channel16": {
+       "st": 1
+      },
+      "channel17": {
+       "st": 1
+      },
+      "channel18": {
+       "st": 1
+      },
+      "channel19": {
+       "st": 1
+      },
+      "channel20": {
+       "st": 1
+      },
+      "channel21": {
+       "st": 1
+      },
+      "channel22": {
+       "st": 1
+      },
+      "channel23": {
+       "st": 1
+      },
+      "channel24": {
+       "st": 1
+      },
+      "channel25": {
+       "st": 1
+      },
+      "channel26": {
+       "st": 1
+      },
+      "channel27": {
+       "st": 1
+      },
+      "channel28": {
+       "st": 1
+      },
+      "channel29": {
+       "st": 1
+      },
+      "channel30": {
+       "st": 1
+      },
+      "channel31": {
+       "st": 1
+      },
+      "channel32": {
+       "st": 1
+      },
+      "channel33": {
+       "st": 1
+      },
+      "channel34": {
+       "st": 1
+      },
+      "channel35": {
+       "st": 1
+      },
+      "channel36": {
+       "st": 1
+      },
+      "channel37": {
+       "st": 1
+      },
+      "channel38": {
+       "st": 1
+      },
+      "channel39": {
+       "st": 1
+      },
+      "channel40": {
+       "st": 1
+      },
+      "channel41": {
+       "st": 1
+      },
+      "channel42": {
+       "st": 1
+      },
+      "channel43": {
+       "st": 1
+      },
+      "channel44": {
+       "st": 1
+      },
+      "channel45": {
+       "st": 1
+      },
+      "channel46": {
+       "st": 1
+      },
+      "channel47": {
+       "st": 1
+      },
+      "channel48": {
+       "st": 1
+      },
+      "channel49": {
+       "st": 1
+      },
+      "channel50": {
+       "st": 1
+      },
+      "channel51": {
+       "st": 1
+      },
+      "channel52": {
+       "st": 1
+      },
+      "channel53": {
+       "st": 1
+      },
+      "channel54": {
+       "st": 1
+      },
+      "channel55": {
+       "st": 1
+      },
+      "channel56": {
+       "st": 1
+      },
+      "channel57": {
+       "st": 1
+      },
+      "channel58": {
+       "st": 1
+      },
+      "channel59": {
+       "st": 1
+      },
+      "channel60": {
+       "st": 1
+      },
+      "channel61": {
+       "st": 1
+      },
+      "channel62": {
+       "st": 1
+      },
+      "channel63": {
+       "st": 1
+      }
+     },
+     "vmm1": {
+      "sg": 2,
+      "sm5_sm0": 67,
+      "sdt": 220,
+      "sdp10": 300,
+      "s10b": 1,
+      "sbip": 1,
+      "channel00": {
+       "st": 1
+      },
+      "channel01": {
+       "st": 1
+      },
+      "channel02": {
+       "st": 1
+      },
+      "channel03": {
+       "st": 1
+      },
+      "channel04": {
+       "st": 1
+      },
+      "channel05": {
+       "st": 1
+      },
+      "channel06": {
+       "st": 1
+      },
+      "channel07": {
+       "st": 1
+      },
+      "channel08": {
+       "st": 1
+      },
+      "channel09": {
+       "st": 1
+      },
+      "channel10": {
+       "st": 1
+      },
+      "channel11": {
+       "st": 1
+      },
+      "channel12": {
+       "st": 1
+      },
+      "channel13": {
+       "st": 1
+      },
+      "channel14": {
+       "st": 1
+      },
+      "channel15": {
+       "st": 1
+      },
+      "channel16": {
+       "st": 1
+      },
+      "channel17": {
+       "st": 1
+      },
+      "channel18": {
+       "st": 1
+      },
+      "channel19": {
+       "st": 1
+      },
+      "channel20": {
+       "st": 1
+      },
+      "channel21": {
+       "st": 1
+      },
+      "channel22": {
+       "st": 1
+      },
+      "channel23": {
+       "st": 1
+      },
+      "channel24": {
+       "st": 1
+      },
+      "channel25": {
+       "st": 1
+      },
+      "channel26": {
+       "st": 1
+      },
+      "channel27": {
+       "st": 1
+      },
+      "channel28": {
+       "st": 1
+      },
+      "channel29": {
+       "st": 1
+      },
+      "channel30": {
+       "st": 1
+      },
+      "channel31": {
+       "st": 1
+      },
+      "channel32": {
+       "st": 1
+      },
+      "channel33": {
+       "st": 1
+      },
+      "channel34": {
+       "st": 1
+      },
+      "channel35": {
+       "st": 1
+      },
+      "channel36": {
+       "st": 1
+      },
+      "channel37": {
+       "st": 1
+      },
+      "channel38": {
+       "st": 1
+      },
+      "channel39": {
+       "st": 1
+      },
+      "channel40": {
+       "st": 1
+      },
+      "channel41": {
+       "st": 1
+      },
+      "channel42": {
+       "st": 1
+      },
+      "channel43": {
+       "st": 1
+      },
+      "channel44": {
+       "st": 1
+      },
+      "channel45": {
+       "st": 1
+      },
+      "channel46": {
+       "st": 1
+      },
+      "channel47": {
+       "st": 1
+      },
+      "channel48": {
+       "st": 1
+      },
+      "channel49": {
+       "st": 1
+      },
+      "channel50": {
+       "st": 1
+      },
+      "channel51": {
+       "st": 1
+      },
+      "channel52": {
+       "st": 1
+      },
+      "channel53": {
+       "st": 1
+      },
+      "channel54": {
+       "st": 1
+      },
+      "channel55": {
+       "st": 1
+      },
+      "channel56": {
+       "st": 1
+      },
+      "channel57": {
+       "st": 1
+      },
+      "channel58": {
+       "st": 1
+      },
+      "channel59": {
+       "st": 1
+      },
+      "channel60": {
+       "st": 1
+      },
+      "channel61": {
+       "st": 1
+      },
+      "channel62": {
+       "st": 1
+      },
+      "channel63": {
+       "st": 1
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

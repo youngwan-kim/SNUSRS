@@ -118,6 +118,21 @@ SNUSRS_REPLY_PORT=16007 ./start.sh                          # terminal 2
 
 In the configuration, set both IP addresses to `127.0.0.1`. The simulator imitates chips with pedestals, noise and test pulses, so the calibrations work too. Give it a capture file to replay recorded data instead.
 
+`--case` chooses what the simulated chips see (`sim/scenarios.py`). Start the server with `SNUSRS_CONFIG_DIR=sim/configs` to get the configurations for them, then load the one in the table, Configure and start.
+
+| Case | What it simulates | Configuration |
+|---|---|---|
+| `pulser` (default) | One hybrid, test pulses on every channel | `pulser.json` |
+| `source` | Two strip planes (x on hybrid 0, y on hybrid 1) under an Fe-55 source: a spot in the middle, a few strips per cluster in both planes at the same time, escape peak at half the charge | `two_planes.json` |
+| `cosmics` | The same planes, crossed by cosmic muons all over the area: Landau-like charge, wider clusters, about 100 per second | `two_planes.json` |
+| `faulty` | Fe-55 over the whole area, with noisy channels (hybrid 0: VMM 0 channels 10 and 11, VMM 1 channel 40) and dead ones (hybrid 1: VMM 0 channels 20–23, VMM 1 channel 5). The noisy and dead channel check should find exactly these | `two_planes.json` |
+
+For the two-plane cases, enter this under *Strip map…* on the Live monitor:
+
+```
+-vmm  [[0,0,1,0],[0,0,1,1],[0,1,1,2],[0,1,1,3]]
+```
+
 ### Configuration
 
 ![Configuration tab with the FEC, hybrid and VMM registers](docs/images/config.png)

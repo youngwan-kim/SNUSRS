@@ -1,0 +1,50 @@
+{
+ "fecs": [
+  {
+   "fec": 1,
+   "description": "Simulator, cases source, cosmics, faulty: two strip planes on hybrids 0 and 1",
+   "ip_fec": "127.0.0.1",
+   "ip_daq": "127.0.0.1",
+   "hybrids": [
+    {
+     "hybrid": 0,
+     "vmm0": {
+      "sg": 2,
+      "sm5_sm0": 67,
+      "sdt": 220,
+      "sdp10": 300,
+      "s10b": 1,
+      "sbip": 1
+     },
+     "vmm1": {
+      "sg": 2,
+      "sm5_sm0": 67,
+      "sdt": 220,
+      "sdp10": 300,
+      "s10b": 1,
+      "sbip": 1
+     }
+    },
+    {
+     "hybrid": 1,
+     "vmm0": {
+      "sg": 2,
+      "sm5_sm0": 67,
+      "sdt": 220,
+      "sdp10": 300,
+      "s10b": 1,
+      "sbip": 1
+     },
+     "vmm1": {
+      "sg": 2,
+      "sm5_sm0": 67,
+      "sdt": 220,
+      "sdp10": 300,
+      "s10b": 1,
+      "sbip": 1
+     }
+    }
+   ]
+  }
+ ]
+}
