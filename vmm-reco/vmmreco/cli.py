@@ -8,6 +8,7 @@ from pathlib import Path
 from vmmreco import geometry as geo
 from vmmreco import preview
 from vmmreco import project as prj
+from vmmreco import results as res
 from vmmreco.capture import MAX_HITS, CaptureError, read_capture
 from vmmreco.convert import LOG, ConvertError, Job, command, find_program, need_program
 
@@ -148,6 +149,28 @@ def convert(args):
     return int(failed > 0)
 
 
+def results(args):
+    for path in args.files:
+        r = res.open_result(path)
+        print(r.path)
+        for d in r.detectors():
+            found = res.plots([r], d)
+            info, by = found["files"][0], {p["name"]: p for p in found["plots"]}
+            print(f"  Detector {d} ({'pads' if found['pads'] else 'strips'})")
+            for label, value in (("hits", info["hits"]), ("clusters", info["clusters"])):
+                if value is not None:
+                    print(f"    {label:24} {value}")
+            if info["copies"]:
+                print("    (vmm-sdat wrote every cluster twice; counted once here)")
+            for p in info["matched"] or []:
+                print(f"    clusters of plane {p['plane']}      {p['clusters']}, {100 * p['matched']:.0f} % matched with the other plane")
+            for name in ("size0", "size1", "size2", "charge0", "charge1", "charge2", "sharing", "delta"):
+                if name in by and by[name]["mean"][0] is not None:
+                    unit = {"charge": " ADC", "delta": " ns"}.get(name.rstrip("012"), "")
+                    print(f"    {by[name]['title'].lower():24} mean {by[name]['mean'][0]:.4g}, median {by[name]['median'][0]:.4g}{unit}")
+    return 0
+
+
 def gui(args):
     from vmmreco.server import serve
     serve(args.capture, args.port, not args.no_browser)
@@ -213,6 +236,10 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--force", action="store_true", help="convert although the geometry has errors")
     c.set_defaults(run=convert)
 
+    c = commands.add_parser("results", help="numbers of converted files")
+    c.add_argument("files", nargs="+", help="ROOT files, or folders of conversions")
+    c.set_defaults(run=results)
+
     c = commands.add_parser("gui", help="open the interface")
     c.add_argument("capture", nargs="?")
     c.add_argument("--port", type=int, default=8090)
@@ -225,7 +252,7 @@ def main(argv=None) -> int:
     args = parser().parse_args(argv)
     try:
         return args.run(args)
-    except (CaptureError, geo.GeometryError, prj.ProjectError, ConvertError) as exc:
+    except (CaptureError, geo.GeometryError, prj.ProjectError, ConvertError, res.ResultError) as exc:
         print(f"vmmreco: {exc}", file=sys.stderr)
         return 1
     except OSError as exc:

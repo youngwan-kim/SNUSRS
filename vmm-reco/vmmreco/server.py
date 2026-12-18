@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from vmmreco import geometry as geo
 from vmmreco import preview
 from vmmreco import project as prj
+from vmmreco import results as res
 from vmmreco.capture import MAX_HITS, Capture, CaptureError, read_capture
 from vmmreco.convert import LOG, ConvertError, Job, Queue, command, find_program, need_program
 
@@ -55,6 +56,7 @@ async def local_only(request: Request, call_next):
 @app.exception_handler(CaptureError)
 @app.exception_handler(prj.ProjectError)
 @app.exception_handler(ConvertError)
+@app.exception_handler(res.ResultError)
 async def refused(request: Request, exc: ValueError):
     return JSONResponse({"detail": str(exc)}, status_code=400)
 
@@ -87,6 +89,20 @@ class Convert(Body):
     geometry: dict
     parameters: dict
     output: str = ""                # folder; empty: "reco" next to each capture
+
+
+class Results(Body):
+    paths: list[str] = Field(min_length=1, max_length=2)        # two: to compare
+    detector: int | None = None                                 # None: the first
+    position: str = ""                                          # see results.POSITIONS
+
+
+class Cluster(Body):
+    path: str
+    detector: int
+    number: int = 0
+    near: tuple[float, float] | None = None
+    position: str = ""
 
 
 class Edit(Body):
@@ -138,7 +154,7 @@ def files(folder: str = "", kind: str = "capture"):
     here = here.resolve()
     if here.is_file():
         here = here.parent
-    endings = CAPTURES if kind == "capture" else (".json",)
+    endings = CAPTURES if kind == "capture" else (".root",) if kind == "root" else (".json",)
     folders, found = [], []
     try:
         for item in os.scandir(here):
@@ -245,6 +261,22 @@ def job_log(number: int):
             return {"log": f.read().decode(errors="replace")}
     except OSError:
         return {"log": job.message}
+
+
+@app.post("/api/results")
+def results(body: Results):
+    opened = [res.open_result(p) for p in body.paths]
+    detectors = sorted({d for r in opened for d in r.detectors()})
+    if not detectors:
+        raise res.ResultError("The file is empty: there are neither hits nor clusters in it")
+    detector = body.detector if body.detector in detectors else detectors[0]
+    return {**res.plots(opened, detector, body.position), "detector": detector, "positions": res.POSITIONS,
+            "paths": [str(r.path) for r in opened], "partial": any(r.partial for r in opened)}
+
+
+@app.post("/api/results/cluster")
+def cluster(body: Cluster):
+    return res.cluster(res.open_result(body.path), body.detector, body.number, body.near, body.position)
 
 
 app.mount("/static", StaticFiles(directory=FRONTEND), name="static")

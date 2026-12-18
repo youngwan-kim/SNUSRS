@@ -67,7 +67,7 @@ def write(path, geometry: dict, **options):
     frames.append(b"".join(records))
     with open(path, "wb") as f:
         f.write(struct.pack("<IIIHHqI", 0x0A0D0D0A, 28, 0x1A2B3C4D, 1, 0, -1, 28))
-        f.write(struct.pack("<IIHHII", 1, 20, 1, 0, 0, 20))
+        f.write(struct.pack("<IIHHII", 1, 20, 1, 0, 262144, 20))
         for i, body in enumerate(frames):
             payload = struct.pack(">IIII", i, 0x564D3300 | 1 << 4, 0, 0) + body
             packet = (b"\x02" + bytes(5) + b"\x02" + bytes(5) + b"\x08\x00"

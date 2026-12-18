@@ -155,7 +155,9 @@ class Job:
                                                         stderr=subprocess.STDOUT, start_new_session=True)
                 code = self.process.wait() if self.process else None
             roots = sorted(self.folder.glob("*.root"))
-            if code == 0 and roots:
+            if code == 0 and re.search(rb"Total packets: 0\s", log.read_bytes()):
+                self._end("failed", "convertFile could not read any packet of this capture")     # it ends with 0 all the same
+            elif code == 0 and roots:
                 self.root = roots[-1]
                 self._end("done")
             elif code == 0:

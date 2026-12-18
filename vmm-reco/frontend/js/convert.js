@@ -3,9 +3,11 @@ const Convert = { specs: null, captures: [], shownJob: null, timer: null, comman
 
 function showPage(page) {
   document.querySelectorAll('#pages a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
-  document.querySelectorAll('.page-geometry, .page-convert').forEach(
+  document.querySelectorAll('.page-geometry, .page-convert, .page-results').forEach(
     node => node.hidden = !node.classList.contains('page-' + page));
-  if (page === 'convert') { renderParameters(); pollJobs(); } else draw();
+  if (page === 'convert') { renderParameters(); pollJobs(); }
+  else if (page === 'results') showResults();
+  else draw();
 }
 document.querySelectorAll('#pages a').forEach(a => a.addEventListener('click', () => showPage(a.dataset.page)));
 
@@ -181,10 +183,16 @@ function renderJobs(jobs) {
       else Convert.shownJob = Convert.shownJob === job.id ? null : job.id;
       pollJobs();
     };
+    const buttons = element('td', {}, button);
+    if (job.root) {
+      const show = element('button', { textContent: 'Results' });
+      show.onclick = () => { Results.paths = [job.root]; Results.stale = true; showPage('results'); };
+      buttons.append(' ', show);
+    }
     const size = job.size === null ? '' : ` (${(job.size / 1e6).toFixed(1)} MB)`;
     return element('tr', {}, element('td', { textContent: job.name }), element('td', { textContent: job.state, className: job.state }),
       element('td', { textContent: seconds(job.seconds) }),
-      element('td', { textContent: job.root ? job.root + size : job.message }), element('td', {}, button));
+      element('td', { textContent: job.root ? job.root + size : job.message }), buttons);
   }));
 }
 

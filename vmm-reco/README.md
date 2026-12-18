@@ -2,7 +2,7 @@
 
 Builds the detector geometry for `convertFile` of vmm-sdat from what the data show, with an interface or on the command line. You see the hits of a capture on a drawing of the detector and correct the mapping until it is right.
 
-It then runs `convertFile` with exactly that geometry. Plots of the results are planned next.
+It then runs `convertFile` with exactly that geometry and shows the clusters.
 
 ## Setup
 
@@ -35,6 +35,12 @@ The page *Conversion* has the captures, the parameters (changed ones in bold, ex
 
 If ROOT from Homebrew fails with `__configuration/abi.h not found`, the Command Line Tools of Apple are older than those it was built with: update them in System Settings.
 
+## Results
+
+*Results* in the list of conversions, or **Open ROOT file…** for any file of `convertFile`: cluster map, sizes, charges, charge sharing, time between the planes, and single clusters (click the map). **Compare with…** shows a second file with the same binning, for example after changing a parameter.
+
+vmm-sdat writes every cluster of a pad detector twice, also in its own histograms. Here they are counted once; take care in your own analysis.
+
 ## Command line
 
 ```
@@ -44,6 +50,7 @@ vmmreco geometry new --strips 256x256 --x 2.0,2.1,2.2,2.3 --y 2.4,2.5,2.6,2.7 -o
 vmmreco preview run.pcapng --geo geo.json -o preview.html
 vmmreco convert run1.pcapng run2.pcapng --project gem.vmmreco.json
 vmmreco convert run.pcapng --geo geo.json --set bc=40 --set 1.dt=100 --dry-run
+vmmreco results reco/run1_20261218-201500
 ```
 
 `vmmreco convert -h` lists the parameters.
