@@ -4,7 +4,11 @@ but the last captures read: the geometry lives in the page and comes with every 
 """
 import os
 import shlex
+import shutil
+import socket
+import subprocess
 import threading
+import time
 import webbrowser
 from collections import OrderedDict
 from contextlib import asynccontextmanager
@@ -39,6 +43,9 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="VMM Reco", lifespan=lifespan)
 app.state.start_capture = None
+BROWSERS = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge",
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"]
 
 
 @app.middleware("http")
@@ -288,12 +295,67 @@ def page():
     return FileResponse(FRONTEND / "index.html")
 
 
-def serve(capture: str | None, port: int, browser: bool):
+def _listen(port: int, any_port: bool) -> socket.socket:
+    """Take the port; if it is in use, another one if that is allowed."""
+    s = socket.socket()
+    if os.name == "posix":
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        s.bind(("127.0.0.1", port))
+    except OSError:
+        if not any_port:
+            s.close()
+            raise ConvertError(f"Port {port} is in use, perhaps by another vmmreco: open http://127.0.0.1:{port}/, "
+                               "or choose another port with --port") from None
+        s.bind(("127.0.0.1", 0))
+    return s
+
+
+def serve(capture: str | None, port: int, browser: bool, window: bool = False):
+    """Run the server until Ctrl+C, or with a window of its own until that is closed."""
     import uvicorn
     if capture:
         app.state.start_capture = str(Path(capture).expanduser().resolve())
-    url = f"http://127.0.0.1:{port}/"
-    if browser:
-        threading.Timer(1.0, webbrowser.open, [url]).start()
+    listening = _listen(port, any_port=window)
+    url = f"http://127.0.0.1:{listening.getsockname()[1]}/"
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+    if window and (webview := _webview()):
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [listening]}, daemon=True)
+        thread.start()
+        while not server.started and thread.is_alive():
+            time.sleep(0.05)
+        webview.create_window("VMM Reco", url, width=1400, height=900, text_select=True)
+        # not private: the page remembers the last folder
+        webview.start(private_mode=False, storage_path=str(Path("~/.local/state/snusrs/vmmreco").expanduser()))
+        try:
+            if app.state.queue.busy():
+                print("The window is closed; waiting for the conversions to end (Ctrl+C cancels them)")
+            while app.state.queue.busy():
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            pass
+        server.should_exit = True
+        thread.join(10)
+        return
+    if browser or window:
+        threading.Timer(1.0, _browser_window if window else webbrowser.open, [url]).start()
     print(f"vmmreco: {url}  (Ctrl+C stops it)")
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    server.run(sockets=[listening])
+
+
+def _webview():
+    try:
+        import webview
+        return webview
+    except ImportError:
+        return None
+
+
+def _browser_window(url: str):
+    """Chrome or Edge without browser controls, else the default browser."""
+    browser = next((b for b in map(shutil.which, BROWSERS) if b), None)
+    if browser:
+        subprocess.Popen([browser, f"--app={url}", "--window-size=1400,900"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    else:
+        webbrowser.open(url)

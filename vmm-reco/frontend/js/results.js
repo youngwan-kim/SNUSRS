@@ -34,7 +34,8 @@ function renderResults() {
       + (file.copies ? ' (vmm-sdat wrote every one twice; counted once here)' : '')];
     for (const m of file.matched ?? [])
       parts.push(`plane ${m.plane}: ${formatCount(m.clusters)} clusters, ${Math.round(100 * m.matched)} % matched`);
-    const line = element('p', {}, element('b', { textContent: `${'AB'[i]}  ` }), `${Results.paths[i]} — ${parts.join('; ')}`);
+    const line = element('p', {}, element('b', { textContent: `${'AB'[i]}  ` }), `${Results.paths[i].split('/').slice(-2).join('/')} — ${parts.join('; ')}`);
+    line.title = Results.paths[i];
     if (two) { const mark = element('i'); mark.style.background = FILE_COLORS[i]; line.prepend(mark); }
     else line.firstChild.remove();
     return line;

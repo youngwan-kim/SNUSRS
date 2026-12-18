@@ -152,7 +152,7 @@ $('copy-arguments').addEventListener('click', async () => {
   let text = words.slice(words.indexOf('-bc')).join(' ').replace(/[{}]/g, '$&$&');
   if (State.parameters.cal) text = text.replace('-cal calibration.json', () => '-cal ' + quote(State.parameters.cal));
   text = `-f {file} -geo ${quote(State.path)} ${text}`;
-  try { await navigator.clipboard.writeText(text); toast('Copied', 'ok'); } catch (e) { toast('Cannot copy: ' + e.message); }
+  try { await copyText(text); toast('Copied', 'ok'); } catch (e) { toast('Cannot copy: ' + e.message); }
 });
 
 const seconds = s => s === null ? '' : s < 60 ? `${s.toFixed(1)} s` : `${Math.floor(s / 60)} min ${Math.floor(s % 60)} s`;
