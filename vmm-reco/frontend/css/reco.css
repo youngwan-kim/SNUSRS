@@ -85,3 +85,18 @@ table.ch-table tr.hit-row td { background: var(--select); }
 #jobs td:nth-child(-n+3), #jobs td:last-child { white-space: nowrap; overflow-wrap: normal; }
 #jobs .failed { color: var(--err); font-weight: bold; }
 #jobs .done { color: var(--ok); font-weight: bold; }
+
+/* Results */
+#results-page { flex: 1; overflow-y: auto; padding: 1rem 1.2rem; }
+#results-bar { align-items: center; gap: .6rem; display: flex; flex-wrap: wrap; margin-bottom: .6rem; }
+#result-files { margin-bottom: .6rem; }
+#result-files p { overflow-wrap: anywhere; line-height: 1.5; }
+#result-files i { display: inline-block; width: .8rem; height: .8rem; margin-right: .4rem; vertical-align: -1px; }
+#result-plots, #cluster-plots { display: flex; align-items: flex-start; flex-wrap: wrap; gap: .7rem; margin-bottom: .8rem; }
+.result-plot { width: 400px; background: #fff; border: 1px solid var(--border); padding: .4rem .5rem 0; }
+.result-plot.wide { width: 470px; }
+.result-plot h4 { margin: 0; font-size: 12px; }
+.result-plot .note { min-height: 1.3em; margin: 0; }
+.result-plot .plot { height: 250px; }
+.result-plot.wide .plot { height: 400px; }
+#cluster-number { width: 6rem; }

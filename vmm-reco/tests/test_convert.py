@@ -28,6 +28,7 @@ case "$(cat '{tmp_path}/how')" in
   wrong) echo "Flags: much help"; echo "ERROR: Wrong type of argument!: -x"; echo "For meaning of the flags see above"; exit 255;;
   crash) echo "start"; kill -SEGV $$;;
   nothing) ;;
+  empty) echo "Total packets: 0"; echo root > "${{2%.pcapng}}_20260101.root";;
   slow) exec sleep 30;;
 esac
 """)
@@ -123,7 +124,8 @@ def test_folder_of_a_conversion(program, samples, tmp_path):
 
 
 @pytest.mark.parametrize("how, text", [("wrong", "exit code 255: ERROR: Wrong type of argument!: -x"),
-                                       ("crash", "stopped by signal 11"), ("nothing", "no ROOT file")])
+                                       ("crash", "stopped by signal 11"), ("nothing", "no ROOT file"),
+                                       ("empty", "any packet")])
 def test_failures_are_explained(program, samples, tmp_path, how, text):
     program.write_text(how)
     job = Job(samples / "strips.pcapng", PROJECT, tmp_path / "out")

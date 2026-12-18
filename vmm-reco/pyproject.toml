@@ -7,7 +7,7 @@ name = "vmmreco"
 version = "0.1"
 description = "Geometry, conversion and reconstruction of VMM3a/SRS captures, around vmm-sdat"
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.26", "fastapi>=0.110", "uvicorn>=0.29"]
+dependencies = ["numpy>=1.26", "fastapi>=0.110", "uproot", "uvicorn>=0.29"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx>=0.27"]

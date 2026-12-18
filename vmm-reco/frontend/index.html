@@ -11,7 +11,7 @@
 <body>
 
 <header id="top">
-  <nav id="pages"><a class="active" data-page="geometry">Geometry</a><a data-page="convert">Conversion</a></nav>
+  <nav id="pages"><a class="active" data-page="geometry">Geometry</a><a data-page="convert">Conversion</a><a data-page="results">Results</a></nav>
   <button id="open-capture">Open capture…</button>
   <button id="open-geometry" title="A geometry file of vmm-sdat, or a project">Open geometry…</button>
   <button id="save-geometry" disabled>Save</button>
@@ -130,6 +130,28 @@
   </div>
 </div>
 
+<div class="page-results" id="results-page" hidden>
+  <div class="toolbar" id="results-bar">
+    <button id="open-result">Open ROOT file…</button>
+    <button id="compare-result" disabled>Compare with…</button>
+    <button id="compare-end" hidden>End comparison</button>
+    <label class="inline">Detector <select id="result-detector" disabled></select></label>
+    <label class="inline">Position <select id="result-position" disabled></select></label>
+    <label class="inline"><input type="checkbox" id="result-log"> Log scale</label>
+    <label class="inline" id="normalise-label" hidden><input type="checkbox" id="normalise" checked> Same area</label>
+  </div>
+  <p class="note" id="no-result">Convert a capture, or open a ROOT file of convertFile.</p>
+  <div id="result-files"></div>
+  <div id="result-plots"></div>
+  <div class="card" id="cluster-card" hidden><span class="card-title">Single cluster</span>
+    <div class="toolbar"><button id="cluster-back">◀</button>
+      <input type="number" id="cluster-number" min="1" step="1"><span id="cluster-count"></span><button id="cluster-next">▶</button>
+      <span class="note" id="cluster-info"></span></div>
+    <p class="note">Click the cluster map for a cluster at that place; click again for the next one there.</p>
+    <div id="cluster-plots"></div>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <dialog id="file-dialog">
@@ -171,6 +193,7 @@
 <script src="/static/js/panels.js"></script>
 <script src="/static/js/check.js"></script>
 <script src="/static/js/convert.js"></script>
+<script src="/static/js/results.js"></script>
 <script src="/static/js/main.js"></script>
 </body>
 </html>
