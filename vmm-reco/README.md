@@ -2,7 +2,7 @@
 
 Builds the detector geometry for `convertFile` of vmm-sdat from what the data show, with an interface or on the command line. You see the hits of a capture on a drawing of the detector and correct the mapping until it is right.
 
-Conversion and reconstruction from the same interface are planned next. Until then, give the saved file to `convertFile` with `-geo`.
+It then runs `convertFile` with exactly that geometry. Plots of the results are planned next.
 
 ## Setup
 
@@ -13,7 +13,7 @@ python3 -m venv .venv
 .venv/bin/vmmreco gui run.pcapng
 ```
 
-ROOT and vmm-sdat are not needed for this. The interface is only reachable from the same computer; from another one, use `ssh -L 8090:localhost:8090 <DAQ PC>` and open `http://localhost:8090`.
+ROOT and vmm-sdat are only needed for converting. The interface is only reachable from the same computer; from another one, use `ssh -L 8090:localhost:8090 <DAQ PC>` and open `http://localhost:8090`.
 
 ## Interface
 
@@ -25,6 +25,16 @@ ROOT and vmm-sdat are not needed for this. The interface is only reachable from 
 
 The mapping check cannot see whether a whole plane is mirrored: compare with the position of a source or a collimator. Large files are shown from their first 2 million hits. MAXI-ROC files cannot be previewed; the times of files in triggered mode (TRG) are not right.
 
+## Conversion
+
+Needs `convertFile` of vmm-sdat: on the PATH, in `~/vmm-sdat/build`, or given in `SNUSRS_CONVERT` (as for vmm-web).
+
+The page *Conversion* has the captures, the parameters (changed ones in bold, explanations on pointing at them) and the command that follows from them. Each conversion gets a folder of its own, by default in `reco` next to the capture: ROOT file, geometry, project, command and log. Use that project to see how a file was made: the parameters that vmm-sdat stores in the ROOT file are wrong.
+
+**Save project as…** keeps geometry and parameters in one file, `*.vmmreco.json`, for the interface and the command line. **Copy arguments for vmm-web** is for *DAQ → Processing* there.
+
+If ROOT from Homebrew fails with `__configuration/abi.h not found`, the Command Line Tools of Apple are older than those it was built with: update them in System Settings.
+
 ## Command line
 
 ```
@@ -32,7 +42,11 @@ vmmreco info run.pcapng
 vmmreco geometry check geo.json run.pcapng
 vmmreco geometry new --strips 256x256 --x 2.0,2.1,2.2,2.3 --y 2.4,2.5,2.6,2.7 -o geo.json
 vmmreco preview run.pcapng --geo geo.json -o preview.html
+vmmreco convert run1.pcapng run2.pcapng --project gem.vmmreco.json
+vmmreco convert run.pcapng --geo geo.json --set bc=40 --set 1.dt=100 --dry-run
 ```
+
+`vmmreco convert -h` lists the parameters.
 
 VMMs are written FEC.VMM, with the FEC ID in the data (10.0.0.2 is 2).
 

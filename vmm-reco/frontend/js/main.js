@@ -20,23 +20,27 @@ $('open-capture').addEventListener('click', async () => {
 
 $('open-geometry').addEventListener('click', async () => {
   if (!await mayDiscard()) return;
-  const path = await chooseFile({ title: 'Open geometry file', kind: 'json' });
+  const path = await chooseFile({ title: 'Open geometry or project', kind: 'json' });
   if (!path) return;
   try {
-    const { geometry, notes } = await api('/api/geometry/load', { path });
+    const { geometry, parameters, notes } = await api('/api/geometry/load', { path });
     Object.assign(State, { geometry, saved: geometry, path, undo: [], redo: [], selection: [], detector: null });
+    if (parameters) State.parameters = parameters;          // a project; a geometry file leaves them as they are
     if (notes.length) toast(notes.join('\n'));
   } catch (e) { return toast(e.message); }
   changed();
   refreshChecks();
 });
 
+const isProject = path => path.endsWith('.vmmreco.json');
+
 async function save(path, overwrite) {
   const geometry = State.geometry;
   if (State.checks.some(c => c.level === 'error')
       && !await ask('The geometry still has errors (see Problems).', 'Save anyway')) return;
   try {
-    await api('/api/geometry/save', { path, geometry, overwrite });
+    await api(isProject(path) ? '/api/project/save' : '/api/geometry/save',
+      { path, geometry, overwrite, ...(isProject(path) ? { parameters: State.parameters } : {}) });
   } catch (e) {
     if (!overwrite && e.message.endsWith('exists already')
         && await ask(`${path.split('/').pop()} exists already.`, 'Replace it')) return save(path, true);
@@ -52,8 +56,16 @@ async function save(path, overwrite) {
 $('save-geometry').addEventListener('click', () => save(State.path, true));
 $('save-geometry-as').addEventListener('click', async () => {
   const path = await chooseFile({ title: 'Save geometry', kind: 'json', save: true,
-    name: State.path?.split('/').pop() ?? 'geometry.json' });
+    name: (State.path?.split('/').pop() ?? 'geometry.json').replace(/\.vmmreco\.json$/, '.json') });
   if (path) save(path, false);
+});
+
+$('save-project-as').addEventListener('click', async () => {
+  let path = await chooseFile({ title: 'Save project', kind: 'json', save: true,
+    name: (State.path?.split('/').pop() ?? 'detector.json').replace(/(\.vmmreco)?\.json$/, '.vmmreco.json') });
+  if (!path) return;
+  if (!isProject(path)) path = path.replace(/\.json$/, '.vmmreco.json');
+  save(path, false);
 });
 
 $('undo').addEventListener('click', undo);

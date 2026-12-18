@@ -1,12 +1,15 @@
 """vmmreco on the command line. Every command does the same as the interface, with the same code."""
 import argparse
 import json
+import shlex
 import sys
 from pathlib import Path
 
 from vmmreco import geometry as geo
 from vmmreco import preview
+from vmmreco import project as prj
 from vmmreco.capture import MAX_HITS, CaptureError, read_capture
+from vmmreco.convert import LOG, ConvertError, Job, command, find_program, need_program
 
 LEVEL = {"error": "ERROR  ", "warning": "Warning", "info": "Note   "}
 
@@ -27,10 +30,14 @@ def _write(path: Path, text: str, force: bool):
 
 
 def _load(path):
-    geometry, notes = geo.load(path)
+    return _load_project(path)["geometry"]
+
+
+def _load_project(path):
+    project, notes = prj.load(path)
     for note in notes:
         print(f"{LEVEL['warning']}  {note}")
-    return geometry
+    return project
 
 
 def info(args):
@@ -108,6 +115,39 @@ def make_preview(args):
     return 0
 
 
+def convert(args):
+    project = _load_project(args.project or args.geo)
+    geometry, values = project["geometry"], project["parameters"] or {}
+    for assignment in args.set or []:
+        prj.set_value(values, geometry, assignment)
+    project["parameters"] = prj.parameters(values, geometry)
+    if _print_checks([c for c in geo.checks(geometry) if c["level"] != "info"]) and not args.force:
+        raise prj.ProjectError("The geometry has errors; --force converts anyway")
+    if args.save:
+        print(f"Written: {prj.save(project, args.save)}")
+    jobs = [Job(Path(c), project, Path(args.output) if args.output else None) for c in args.captures]
+    if args.dry_run:
+        for job in jobs:
+            print(shlex.join(command(find_program() or "convertFile", job.capture, project)))
+        return 0
+    need_program()
+    failed = 0
+    for job in jobs:
+        print(f"{job.capture.name} … ", end="", flush=True)
+        try:
+            job.run()
+        except KeyboardInterrupt:
+            job.cancel()
+            print("stopped")
+            return 130
+        if job.state == "done":
+            print(f"{job.seconds:.1f} s\n  {job.root}")
+        else:
+            failed += 1
+            print(f"failed\n  {job.message}" + (f"\n  see {job.folder / LOG}" if job.folder else ""))
+    return int(failed > 0)
+
+
 def gui(args):
     from vmmreco.server import serve
     serve(args.capture, args.port, not args.no_browser)
@@ -115,7 +155,7 @@ def gui(args):
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="vmmreco", description="Geometry and previews for VMM3a/SRS captures")
+    p = argparse.ArgumentParser(prog="vmmreco", description="Geometry, previews and conversion of VMM3a/SRS captures")
     commands = p.add_subparsers(dest="command", required=True)
 
     def reading(c):
@@ -157,6 +197,22 @@ def parser() -> argparse.ArgumentParser:
     reading(c)
     c.set_defaults(run=make_preview)
 
+    c = commands.add_parser("convert", help="run convertFile of vmm-sdat", formatter_class=argparse.RawDescriptionHelpFormatter,
+                            epilog="names for --set, and their defaults:\n" + "\n".join(
+                                f"  {s['name']:9} {s['label']} ({s['default'] if s['default'] != '' else 'none'})"
+                                for s in prj.COMMON + prj.DETECTOR))
+    c.add_argument("captures", nargs="+", metavar="capture")
+    source = c.add_mutually_exclusive_group(required=True)
+    source.add_argument("--project", help="project of the interface (.vmmreco.json)")
+    source.add_argument("--geo", help="geometry file; the parameters have their defaults")
+    c.add_argument("--set", action="append", metavar="name=value", help="change a parameter, for one detector with "
+                   "detector.name=value; can be repeated")
+    c.add_argument("--save", metavar="NAME.vmmreco.json", help="also write the result as a project")
+    c.add_argument("-o", "--output", help='folder for the results (default: "reco" next to each capture)')
+    c.add_argument("--dry-run", action="store_true", help="only print the commands")
+    c.add_argument("--force", action="store_true", help="convert although the geometry has errors")
+    c.set_defaults(run=convert)
+
     c = commands.add_parser("gui", help="open the interface")
     c.add_argument("capture", nargs="?")
     c.add_argument("--port", type=int, default=8090)
@@ -169,7 +225,7 @@ def main(argv=None) -> int:
     args = parser().parse_args(argv)
     try:
         return args.run(args)
-    except (CaptureError, geo.GeometryError) as exc:
+    except (CaptureError, geo.GeometryError, prj.ProjectError, ConvertError) as exc:
         print(f"vmmreco: {exc}", file=sys.stderr)
         return 1
     except OSError as exc:

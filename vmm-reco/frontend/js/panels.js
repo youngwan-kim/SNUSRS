@@ -104,8 +104,8 @@ function renderTop() {
   const any = State.geometry.detectors.length > 0;
   $('geometry-name').textContent = any ? (State.path?.split('/').pop() ?? 'New geometry') + (isDirty() ? ' (not saved)' : '') : '';
   $('geometry-name').title = State.path ?? '';
-  $('save-geometry').disabled = !any || !State.path || !isDirty();
-  $('save-geometry-as').disabled = !any;
+  $('save-geometry').disabled = !any || !State.path || (!isDirty() && !State.path.endsWith('.vmmreco.json'));
+  $('save-geometry-as').disabled = $('save-project-as').disabled = !any;
   $('undo').disabled = !State.undo.length;
   $('redo').disabled = !State.redo.length;
 }
@@ -199,6 +199,10 @@ function detectorDialog(existing) {
     }
     try {
       await edit(...operations);
+      if (existing && number !== existing.id) {             // its parameters go with it
+        State.parameters.detectors[number] = State.parameters.detectors[existing.id] ?? {};
+        delete State.parameters.detectors[existing.id];
+      }
       State.detector = number;
       dialog.close();
       changed('detector');

@@ -61,3 +61,27 @@ table.ch-table tr.hit-row td { background: var(--select); }
 #file-list .selected { background: var(--focus); color: #fff; }
 #file-list .selected span + span { color: #fff; }
 .note.error:empty { display: none; }
+
+/* Conversion */
+#pages { align-self: flex-end; margin-bottom: calc(-.4rem - 1px); padding: 0; margin-right: 1rem; }
+#convert-page { flex: 1; overflow-y: auto; padding: 1rem 1.2rem; }
+#capture-list { list-style: none; margin-bottom: .6rem; font-family: var(--mono); }
+#capture-list li { display: flex; gap: .6rem; align-items: center; padding: .15rem 0; }
+#parameters { display: flex; flex-wrap: wrap; gap: 1.5rem; margin-bottom: .8rem; }
+#parameters table { border-collapse: collapse; align-self: flex-start; }
+#parameters td, #parameters th { padding: .18rem .5rem .18rem 0; text-align: left; }
+#parameters input[type=number] { width: 5.5rem; }
+#parameters input[type=text] { width: 15rem; }
+#parameters .unit { color: var(--text-dim); }
+#parameters label { border-bottom: 1px dotted var(--border); cursor: help; }
+#parameters .changed { font-weight: bold; }
+#command, #job-log {
+  white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 11.5px; line-height: 1.45;
+  background: #fff; border: 1px solid #8d8880; padding: .5rem; margin: .5rem 0;
+}
+#job-log { max-height: 22rem; overflow-y: auto; }
+#command.error { color: var(--err); }
+#jobs td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+#jobs td:nth-child(-n+3), #jobs td:last-child { white-space: nowrap; overflow-wrap: normal; }
+#jobs .failed { color: var(--err); font-weight: bold; }
+#jobs .done { color: var(--ok); font-weight: bold; }
