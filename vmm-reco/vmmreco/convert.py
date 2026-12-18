@@ -208,6 +208,9 @@ class Queue:
                 return job
         raise ConvertError(f"There is no conversion {number}")
 
+    def busy(self) -> bool:
+        return any(job.state in ("waiting", "running") for job in self.jobs)
+
     def _work(self):
         while True:
             with self._wake:

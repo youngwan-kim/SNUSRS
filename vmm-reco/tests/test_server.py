@@ -52,3 +52,17 @@ def test_page_files(client):
     page = client.get("/").text
     for url in re.findall(r'(?:src|href)="(/[^"]+)"', page):
         assert client.get(url).status_code == 200, url
+
+
+def test_port_in_use(capsys):
+    import socket
+    from vmmreco.cli import main
+    from vmmreco.server import _listen
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        port = other.getsockname()[1]
+        assert main(["gui", "--no-browser", "--port", str(port)]) == 1
+        assert "is in use" in "".join(capsys.readouterr())
+        with _listen(port, any_port=True) as free:
+            assert free.getsockname()[1] != port

@@ -31,6 +31,16 @@ async function api(path, body) {
   throw new Error(message);
 }
 
+async function copyText(text) {
+  try { return await navigator.clipboard.writeText(text); } catch (e) { /* not allowed, e.g. in the desktop window */ }
+  const area = element('textarea', { value: text });
+  document.body.append(area);
+  area.select();
+  const copied = document.execCommand('copy');
+  area.remove();
+  if (!copied) throw new Error('the browser does not allow it');
+}
+
 // Yes or no; resolves to true or false
 function ask(text, yes) {
   $('ask-text').textContent = text;

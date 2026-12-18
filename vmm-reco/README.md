@@ -4,16 +4,20 @@ Builds the detector geometry for `convertFile` of vmm-sdat from what the data sh
 
 It then runs `convertFile` with exactly that geometry and shows the clusters.
 
+![Geometry page](../docs/images/reco_geometry.png)
+
+*Simulated data. VMM 1.6 is reversed and VMM 1.1 has odd and even channels swapped; the suggestions on the right correct both.*
+
 ## Setup
 
 ```
 cd SNUSRS/vmm-reco
 python3 -m venv .venv
-.venv/bin/pip install -e .
-.venv/bin/vmmreco gui run.pcapng
+.venv/bin/pip install -e '.[desktop]'               # without [desktop]: no window of its own
+.venv/bin/vmmreco gui --window run.pcapng           # without --window: in the browser
 ```
 
-ROOT and vmm-sdat are only needed for converting. The interface is only reachable from the same computer; from another one, use `ssh -L 8090:localhost:8090 <DAQ PC>` and open `http://localhost:8090`.
+ROOT and vmm-sdat are only needed for converting. In the browser, Ctrl+C in the terminal stops the program; the window ends it when closed, after conversions under way. The interface is only reachable from the same computer; from another one, use `ssh -L 8090:localhost:8090 <DAQ PC>` and open `http://localhost:8090`.
 
 ## Interface
 
@@ -36,6 +40,8 @@ The page *Conversion* has the captures, the parameters (changed ones in bold, ex
 If ROOT from Homebrew fails with `__configuration/abi.h not found`, the Command Line Tools of Apple are older than those it was built with: update them in System Settings.
 
 ## Results
+
+![Results page](../docs/images/reco_results.png)
 
 *Results* in the list of conversions, or **Open ROOT file…** for any file of `convertFile`: cluster map, sizes, charges, charge sharing, time between the planes, and single clusters (click the map). **Compare with…** shows a second file with the same binning, for example after changing a parameter.
 

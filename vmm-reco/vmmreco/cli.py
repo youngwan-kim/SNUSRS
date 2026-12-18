@@ -173,12 +173,12 @@ def results(args):
 
 def gui(args):
     from vmmreco.server import serve
-    serve(args.capture, args.port, not args.no_browser)
+    serve(args.capture, args.port, not args.no_browser, args.window)
     return 0
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="vmmreco", description="Geometry, previews and conversion of VMM3a/SRS captures")
+    p = argparse.ArgumentParser(prog="vmmreco", description="Geometry, conversion and results of VMM3a/SRS captures")
     commands = p.add_subparsers(dest="command", required=True)
 
     def reading(c):
@@ -243,7 +243,8 @@ def parser() -> argparse.ArgumentParser:
     c = commands.add_parser("gui", help="open the interface")
     c.add_argument("capture", nargs="?")
     c.add_argument("--port", type=int, default=8090)
-    c.add_argument("--no-browser", action="store_true")
+    c.add_argument("--window", action="store_true", help="window of its own instead of a browser tab")
+    c.add_argument("--no-browser", action="store_true", help="only start the server")
     c.set_defaults(run=gui)
     return p
 
