@@ -76,6 +76,8 @@ The geometry is saved in the format of `convertFile -geo`. Conversions need vmm-
 
 ## DAQ control (`vmm-web`)
 
+A short tour with more pictures is in [`vmm-web/README.md`](vmm-web/README.md).
+
 One interface for configuration, runs and monitoring. It opens as a desktop window on the DAQ PC and in a browser on other computers. The server owns the hardware, so closing a window does not stop a run.
 
 ### Setup on the DAQ PC
