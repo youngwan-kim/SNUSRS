@@ -377,6 +377,27 @@ def shift(g, vmms: list, by: int, by1: int = 0):
                 e[field] = moved
 
 
+def move(g, vmm: str, detector: int, plane: int = 0, start: int = 0, start1: int = 0):
+    """Put a mapped VMM elsewhere, its first strip on start (or its lower left pad on start, start1).
+    The order of the channels stays."""
+    e, d = find_vmm(g, vmm), find_detector(g, detector)
+    if (d["kind"] == "pads") != (e["id1"] is not None):
+        raise GeometryError("A VMM cannot be moved between strips and pads; place it anew")
+    if is_split(e):
+        raise GeometryError(f"VMM {vmm} is split between planes; change its channels one by one")
+    if d["kind"] == "strips" and not 0 <= plane < len(d["size"]):
+        raise GeometryError(f"Detector {detector} has no plane {plane}")
+    if start < 0 or start1 < 0:
+        raise GeometryError("Strips and pads count from 0")
+    for field, first in (("id0", start), ("id1", start1)):
+        used = [v for v in e[field] or [] if v >= 0]
+        if used:
+            e[field] = [v - min(used) + first if v >= 0 else -1 for v in e[field]]
+    e["detector"] = [detector] * N_CH
+    if d["kind"] == "strips":
+        e["plane"] = [plane] * N_CH
+
+
 def set_channels(g, vmm: str, channels: dict):
     """{channel: strip}, {channel: [x, y]} for pads, -1 for not connected."""
     e = find_vmm(g, vmm)
@@ -411,7 +432,7 @@ def exchange_planes(g, detector: int):
 
 OPERATIONS = {f.__name__: f for f in (
     add_detector, remove_detector, set_detector, place, place_pads, remove, reverse, flip, transpose,
-    swap_odd_even, exchange, shift, set_channels, exchange_planes)}
+    swap_odd_even, exchange, shift, move, set_channels, exchange_planes)}
 
 
 def edit(geometry: dict, operations: list) -> dict:
@@ -504,7 +525,7 @@ def checks(geometry: dict, vmms_with_data: list | None = None) -> list[dict]:
         if double:
             place_, who = next(iter(double.items()))
             what = f"pad {place_[0]}, {place_[1]}" if True in kinds else f"plane {place_[0]}, strip {place_[1]}"
-            add("error", f"Detector {number}: {len(double)} {'pads' if True in kinds else 'strips'} "
+            add("error", f"Detector {number}: {len(double)} {'pad' if True in kinds else 'strip'}{'s' * (len(double) > 1)} "
                          f"read by more than one channel, e.g. {what} by {' and '.join(who[:2])}", number)
         if True not in kinds:
             planes = sorted({p for p, _ in used})

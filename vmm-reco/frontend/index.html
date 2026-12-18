@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VMM Reco</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/shared/css/style.css">
+  <link rel="stylesheet" href="/static/css/reco.css">
+</head>
+<body>
+
+<header id="top">
+  <button id="open-capture">Open capture…</button>
+  <button id="open-geometry">Open geometry…</button>
+  <button id="save-geometry" disabled>Save</button>
+  <button id="save-geometry-as" disabled>Save geometry as…</button>
+  <span class="gap"></span>
+  <button id="undo" disabled title="Ctrl+Z">Undo</button>
+  <button id="redo" disabled title="Ctrl+Shift+Z">Redo</button>
+  <span id="capture-name" class="names">No capture open</span>
+  <span id="geometry-name" class="names"></span>
+</header>
+
+<div class="layout">
+  <aside id="left">
+    <fieldset id="palette-box">
+      <legend>VMMs</legend>
+      <p class="note" id="palette-hint">Open a capture to see which VMMs have data.</p>
+      <div id="palette"></div>
+    </fieldset>
+  </aside>
+
+  <div id="centre">
+    <div class="tab-bar" id="detector-tabs"></div>
+    <div id="detector-area" hidden>
+      <div class="toolbar">
+        <span id="views"></span>
+        <label class="inline"><input type="checkbox" id="log-scale"> Log colours</label>
+        <label class="inline" title="Only the drawing changes, not the mapping">
+          <input type="checkbox" id="mirror"> Seen from behind</label>
+        <span class="gap"></span>
+        <button id="exchange-planes">Exchange x and y</button>
+        <button id="edit-detector">Number and size…</button>
+        <button id="remove-detector">Remove detector</button>
+      </div>
+      <div id="drawing"><canvas id="canvas"></canvas></div>
+      <p id="pointer-info" class="note"></p>
+      <fieldset id="check-box">
+        <legend>Mapping check</legend>
+        <p class="note" id="check-help"></p>
+        <label class="inline">Same time: within
+          <input type="number" id="window" value="100" min="1" step="10"> ns</label>
+        <div id="check-plots"></div>
+      </fieldset>
+    </div>
+    <div id="welcome">
+      <h2>Build the geometry of a detector</h2>
+      <ol>
+        <li><b>Open a capture</b> (pcapng). The VMMs with data appear on the left.</li>
+        <li><b>Open a geometry</b> file of vmm-sdat, or make a <b>new detector</b>.</li>
+        <li>Drag VMMs to their strips or pads, and correct them until the hits look right.</li>
+        <li><b>Save</b>, and give the file to convertFile with <code>-geo</code>.</li>
+      </ol>
+    </div>
+  </div>
+
+  <aside id="right">
+    <fieldset>
+      <legend id="selection-title">Selection</legend>
+      <p class="note" id="selection-hint">Click a VMM in the drawing or in the list. Shift-click selects several.</p>
+      <div id="operations" hidden>
+        <div class="button-grid">
+          <button data-op="reverse" title="Channel 63 takes the place of channel 0">Reverse order</button>
+          <button data-op="swap_odd_even" title="Channels 0 and 1, 2 and 3, … change places">Swap odd/even</button>
+          <button data-op="flip0" class="pads">Mirror in x</button>
+          <button data-op="flip1" class="pads">Mirror in y</button>
+          <button data-op="transpose" class="pads wide">Exchange x and y of the block</button>
+          <button data-op="exchange" class="wide"
+            title="Two selected VMMs, or the two VMMs of the hybrid of the selected one">Exchange two VMMs</button>
+          <button data-op="remove" class="wide">Remove from detector</button>
+        </div>
+        <div class="shift-row">Move by <input type="number" id="shift0" value="1" step="1">
+          <span class="pads">, <input type="number" id="shift1" value="0" step="1"></span>
+          <button id="shift">Move</button></div>
+        <details id="channel-details">
+          <summary class="ch-summary">Channels</summary>
+          <p class="note">Empty: not connected.</p>
+          <div class="ch-table-wrap"><table class="ch-table"><thead id="channel-head"></thead>
+            <tbody id="channel-rows"></tbody></table></div>
+        </details>
+      </div>
+    </fieldset>
+    <fieldset id="suggestion-box" hidden>
+      <legend>Suggestions</legend>
+      <p class="note">From hits at the same time (mapping check).</p>
+      <div id="suggestions"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Problems</legend>
+      <ul id="checks"></ul>
+    </fieldset>
+  </aside>
+</div>
+
+<div id="toast"></div>
+
+<dialog id="file-dialog">
+  <h2 id="file-title"></h2>
+  <div class="path-row"><button id="file-up" title="Folder above">↑</button>
+    <input type="text" id="file-folder" spellcheck="false"></div>
+  <div id="file-list"></div>
+  <div class="path-row" id="file-name-row">Name <input type="text" id="file-name" spellcheck="false"></div>
+  <p class="note error" id="file-error"></p>
+  <div class="dialog-buttons"><button id="file-cancel">Cancel</button> <button id="file-ok" class="primary">Open</button></div>
+</dialog>
+
+<dialog id="detector-dialog">
+  <h2 id="detector-title"></h2>
+  <div class="form-grid">
+    <label for="det-kind">Readout</label>
+    <select id="det-kind"><option value="strips">Strips</option><option value="pads">Pads</option></select>
+    <label for="det-number">Detector number</label><input type="number" id="det-number" min="0" max="15">
+    <label for="det-size0" id="det-size0-label"></label><input type="number" id="det-size0" min="1">
+    <label for="det-size1" id="det-size1-label"></label><input type="number" id="det-size1" min="0">
+    <label for="det-vmms0" id="det-vmms0-label" class="new"></label><input type="text" id="det-vmms0" class="new">
+    <label for="det-vmms1" id="det-vmms1-label" class="new"></label><input type="text" id="det-vmms1" class="new">
+  </div>
+  <p class="note new">VMMs as FEC.VMM in order from strip 0, e.g. 2.0, 2.1. They can also be dragged in later.</p>
+  <p class="note error" id="detector-error"></p>
+  <div class="dialog-buttons"><button id="detector-cancel">Cancel</button> <button id="detector-ok" class="primary">OK</button></div>
+</dialog>
+
+<dialog id="ask-dialog">
+  <p id="ask-text"></p>
+  <div class="dialog-buttons"><button id="ask-no">Cancel</button> <button id="ask-yes" class="primary"></button></div>
+</dialog>
+
+<script src="/shared/vendor/plotly-2.35.2.min.js"></script>
+<script src="/static/js/base.js"></script>
+<script src="/static/js/files.js"></script>
+<script src="/static/js/state.js"></script>
+<script src="/static/js/drawing.js"></script>
+<script src="/static/js/panels.js"></script>
+<script src="/static/js/check.js"></script>
+<script src="/static/js/main.js"></script>
+</body>
+</html>

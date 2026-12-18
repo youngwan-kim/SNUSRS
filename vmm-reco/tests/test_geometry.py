@@ -166,3 +166,13 @@ def test_command_line(samples, tmp_path, capsys):
     page = tmp_path / "p.html"
     assert main(["preview", capture, "--geo", new, "-o", str(page)]) == 0
     assert "Suggestion" not in page.read_text() and "Detector 0" in page.read_text()
+
+
+def test_move():
+    g = geo.edit(strips("2.0", "2.1", size=(128, 128)), [{"op": "reverse", "vmms": ["2.1"]}])
+    e = geo.find_vmm(geo.edit(g, [{"op": "move", "vmm": "2.1", "detector": 0, "plane": 1, "start": 0}]), "2.1")
+    assert e["id0"] == list(range(63, -1, -1)) and e["plane"] == [1] * 64
+    pads = geo.find_vmm(geo.edit(make_sample.TRUE_PADS, [{"op": "move", "vmm": "1.0", "detector": 0, "start": 16, "start1": 8}]), "1.0")
+    assert (pads["id0"][0], pads["id1"][0], pads["id1"][1]) == (16, 8, 9)
+    with pytest.raises(geo.GeometryError):
+        geo.edit(g, [{"op": "move", "vmm": "2.1", "detector": 0, "plane": 2}])
