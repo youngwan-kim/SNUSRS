@@ -478,6 +478,7 @@ dialog code, #feeds-dialog code { font-family: var(--mono); font-size: 11.5px; }
 #ch-num { width: 3.5rem; text-align: right; }
 #ch-prev, #ch-next { padding: 0 .45rem; }
 #ch-info { margin: 0 0 0 .6rem; }
+.ch-grid .plot-box[hidden] { display: none; }
 .ch-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 
 /* ── Noisy and dead channels ─── */
@@ -530,3 +531,21 @@ body.showing-saved #mon-saved-note { color: #000; font-weight: bold; }
 .cfgh-table { max-height: 50vh; overflow: auto; margin-top: .4rem; }
 .cfgh-table td:nth-child(n+4) { font-family: var(--mono); }
 body.showing-saved .live-only { display: none; }
+
+/* ── Configuration folder ─── */
+.cfg-folder { max-width: 26rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl;
+  font-family: var(--mono); font-size: .8rem; color: var(--text-dim); }
+#folder-dialog { width: 40rem; max-width: 95vw; }
+.folder-offers { display: flex; flex-direction: column; gap: .3rem; margin-bottom: .6rem; }
+.folder-offers button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-offers .path { font-family: var(--mono); font-size: .8rem; color: var(--text-dim); margin-left: .4rem; }
+.folder-nav { display: flex; gap: .3rem; }
+.folder-nav input { flex: 1; font-family: var(--mono); }
+.folder-list { list-style: none; margin: .4rem 0; padding: 0; height: 15rem; overflow: auto; background: var(--input-bg);
+  border: 1px solid var(--border); }
+.folder-list li { padding: .1rem .5rem; cursor: pointer; }
+.folder-list li::before { content: '📁 '; }
+.folder-list li:hover { background: var(--select); }
+.folder-list li.none { cursor: default; color: var(--text-dim); }
+.folder-list li.none::before { content: ''; }
+.folder-list li.none:hover { background: none; }

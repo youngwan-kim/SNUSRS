@@ -214,6 +214,8 @@
     <!-- ── Config page ─────────────────────────────────────────── -->
     <div class="page" id="page-config">
       <div class="toolbar">
+        <button id="cfg-folder-btn" disabled title="Folder of the configuration files on the DAQ PC">Folder…</button>
+        <span class="cfg-folder" id="cfg-folder" title="Configuration folder"></span>
         <select id="cfg-file-select" style="min-width:240px"></select>
         <button id="cfg-load-btn" class="primary">Load</button>
         <button id="cfg-new-btn">New Default</button>
@@ -399,13 +401,26 @@
           <label for="ch-vmm">VMM</label><select id="ch-vmm"><option value="">no data yet</option></select>
           <label for="ch-num">Channel</label>
           <button id="ch-prev" title="Previous channel">◀</button><input type="number" id="ch-num" min="0" max="63" value="0"><button id="ch-next" title="Next channel">▶</button>
+          <label for="ch-count">Show</label><select id="ch-count"><option value="1">1 channel</option><option value="4">4 channels</option></select>
+          <label for="ch-quantity">Plot</label><select id="ch-quantity">
+            <option value="all">ADC, TDC and BCID</option><option value="adc">Charge (ADC)</option>
+            <option value="tdc">Fine time (TDC)</option><option value="bcid">Coarse time (BCID)</option></select>
+          <label for="ch-rebin">Rebin</label><select id="ch-rebin" title="Number of bins added up into one"><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option></select>
+          <label><input type="checkbox" id="ch-log"> Log</label>
+          <label title="Otherwise only the part with hits"><input type="checkbox" id="ch-full"> Full range</label>
+        </div>
+        <div class="toolbar ch-tools">
+          <button id="ch-png-btn" disabled title="Save the spectra shown here as one picture">Plot to file</button>
+          <button id="ch-csv-btn" disabled title="Save the spectra shown here as a table, over their full range">Data to file</button>
+          <button id="ch-clear-btn" title="Clears the histograms of all channels, like Reset histograms">Clear all histograms</button>
           <span class="note" id="ch-info">Click a channel in a heatmap or in Hits per channel.</span>
         </div>
         <div class="monitor-grid ch-grid">
           <div class="plot-box"><div class="plot-title">Hits per channel (click to choose)</div><div id="plot-chv-hits" style="height:220px"></div></div>
-          <div class="plot-box"><div class="plot-title">Charge (ADC)</div><div id="plot-chv-adc" style="height:220px"></div></div>
-          <div class="plot-box"><div class="plot-title">Fine time (TDC)</div><div id="plot-chv-tdc" style="height:220px"></div></div>
-          <div class="plot-box"><div class="plot-title">Coarse time (BCID)</div><div id="plot-chv-bcid" style="height:220px"></div></div>
+          <div class="plot-box" hidden><div class="plot-title"></div><div id="plot-chv-0" style="height:220px"></div></div>
+          <div class="plot-box" hidden><div class="plot-title"></div><div id="plot-chv-1" style="height:220px"></div></div>
+          <div class="plot-box" hidden><div class="plot-title"></div><div id="plot-chv-2" style="height:220px"></div></div>
+          <div class="plot-box" hidden><div class="plot-title"></div><div id="plot-chv-3" style="height:220px"></div></div>
         </div>
       </div>
 
@@ -575,6 +590,27 @@
   </form>
 </dialog>
 
+<dialog id="folder-dialog">
+  <h2>Configuration folder</h2>
+  <p class="note">Configuration files are read from and saved in this folder on the DAQ PC. It is kept for the
+    next start.</p>
+  <p class="note" id="folder-fixed" hidden>SNUSRS_CONFIG_DIR was set when the server started: at the next start
+    that folder is used again.</p>
+  <div id="folder-offers" class="folder-offers"></div>
+  <div class="toolbar folder-nav">
+    <button id="folder-up" title="Folder above">↑</button>
+    <button id="folder-home" title="Home folder">Home</button>
+    <input type="text" id="folder-path" spellcheck="false" aria-label="Folder">
+    <button id="folder-go">Go</button>
+  </div>
+  <ul id="folder-list" class="folder-list"></ul>
+  <p class="note" id="folder-note"></p>
+  <div class="dialog-buttons">
+    <button id="folder-use" class="primary">Use this folder</button>
+    <form method="dialog" style="display:inline"><button>Cancel</button></form>
+  </div>
+</dialog>
+
 <dialog id="cfgh-dialog">
   <h2>Configuration history and compare</h2>
   <p class="note">Every configuration sent to the FECs is kept. Compare any two: sent ones, the configuration
@@ -660,6 +696,7 @@
 <script src="/static/js/access.js"></script>
 <script src="/static/js/menu.js"></script>
 <script src="/static/js/config_panel.js"></script>
+<script src="/static/js/config_folder.js"></script>
 <script src="/static/js/chmap_panel.js"></script>
 <script src="/static/js/fec_panel.js"></script>
 <script src="/static/js/monitor.js"></script>

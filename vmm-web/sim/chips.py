@@ -110,6 +110,7 @@ class Detector:
 
     def __init__(self, pulse_rate: float = 1000.0):
         self.pulse_rate = pulse_rate
+        self.source = None              # particles, see scenarios.py
         self.chips: dict[int, Chip] = {}        # by VMM number 0–15
         self._rng = np.random.default_rng(1)
         self._pulses = 0.0
@@ -134,6 +135,8 @@ class Detector:
         self._pulses -= pulses
         pulse_bcid = registers.get(9, 0) + TRUE_TP_LATENCY - registers.get(11, 0)
         counter_lag = TRUE_RESET_LATENCY - registers.get(2, 0)
+        # signals of particles (see scenarios.py): {VMM: (channel, amplitude in mV, bcid, tdc)}
+        signals = self.source.hits(seconds, self._rng) if self.source else {}
         out = []
         for number, chip in self.chips.items():
             if not chip.words:
@@ -141,15 +144,24 @@ class Detector:
             pulsed, noise = chip.hits(pulses, seconds, self._rng)
             channel = np.repeat(np.tile(np.arange(N_CH), 2), np.concatenate([pulsed, noise]))
             n, n_pulsed = len(channel), int(pulsed.sum())
-            if not n:
-                continue
             bcid = self._rng.integers(0, 4096, n)
             bcid[:n_pulsed] = pulse_bcid % 4096
-            adc = self._rng.integers(60, 200, n)
+            adc = self._rng.integers(60, 200, n).astype(float)
             # test pulses: charge in proportion to the pulse height above the pedestal
             height = (chip.pulse_height - chip.pedestal)[channel[:n_pulsed]]
-            adc[:n_pulsed] = np.clip(height + self._rng.normal(0, 8, n_pulsed), 0, 1023)
+            adc[:n_pulsed] = height + self._rng.normal(0, 8, n_pulsed)
             tdc = self._rng.integers(40, 120, n)
+            if number in signals:
+                ch, amplitude, sig_bcid, sig_tdc = signals[number]
+                # only what passes the threshold of a channel that works and is not masked
+                passes = (amplitude > (chip.channel_threshold - chip.pedestal)[ch]) & ~chip.masked[ch] & ~chip.dead[ch]
+                channel = np.concatenate([channel, ch[passes]])
+                adc = np.concatenate([adc, amplitude[passes]])
+                bcid = np.concatenate([bcid, sig_bcid[passes]])
+                tdc = np.concatenate([tdc, sig_tdc[passes]])
+            if not len(channel):
+                continue
+            adc = np.clip(adc, 0, 1023).astype(int)
             if registers.get(1):                # debug_data_format: BC counter instead of charge
                 counter = (bcid - counter_lag) % 4096
                 adc, tdc = counter >> 8, counter & 0xFF

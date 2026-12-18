@@ -97,7 +97,10 @@ _svEl('runs-show-btn').addEventListener('click', async () => {
 
 function renderSaved(state, enable) {
   const ref = state.reference;
-  if (showingSaved()) enable('mon-reset-btn', false);       // it would clear the live histograms
+  if (showingSaved()) {                                     // they would clear the live histograms
+    enable('mon-reset-btn', false);
+    enable('ch-clear-btn', false);
+  }
   const info = _sv.runs.find(r => r.run === _selectedRun);
   enable('runs-show-btn', !!info || (_selectedRun != null && _sv.runs.length === 0));
   enable('ref-set-btn', hasControl() && (showingSaved() || (state.stats?.total_hits ?? 0) > 0));

@@ -118,9 +118,26 @@ SNUSRS_REPLY_PORT=16007 ./start.sh                          # terminal 2
 
 In the configuration, set both IP addresses to `127.0.0.1`. The simulator imitates chips with pedestals, noise and test pulses, so the calibrations work too. Give it a capture file to replay recorded data instead.
 
+`--case` chooses what the simulated chips see (`sim/scenarios.py`). Start the server with `SNUSRS_CONFIG_DIR=sim/configs` to get the configurations for them, then load the one in the table, Configure and start.
+
+| Case | What it simulates | Configuration |
+|---|---|---|
+| `pulser` (default) | One hybrid, test pulses on every channel | `pulser.json` |
+| `source` | Two strip planes (x on hybrid 0, y on hybrid 1) under an Fe-55 source: a spot in the middle, a few strips per cluster in both planes at the same time, escape peak at half the charge | `two_planes.json` |
+| `cosmics` | The same planes, crossed by cosmic muons all over the area: Landau-like charge, wider clusters, about 100 per second | `two_planes.json` |
+| `faulty` | Fe-55 over the whole area, with noisy channels (hybrid 0: VMM 0 channels 10 and 11, VMM 1 channel 40) and dead ones (hybrid 1: VMM 0 channels 20–23, VMM 1 channel 5). The noisy and dead channel check should find exactly these | `two_planes.json` |
+
+For the two-plane cases, enter this under *Strip map…* on the Live monitor:
+
+```
+-vmm  [[0,0,1,0],[0,0,1,1],[0,1,1,2],[0,1,1,3]]
+```
+
 ### Configuration
 
 ![Configuration tab with the FEC, hybrid and VMM registers](docs/images/config.png)
+
+**Folder…** on the Configuration tab chooses the folder of the configuration files on the DAQ PC: one click on a known one (vmmsc, the simulator's, or one used before), or browse to another and press *Use this folder*. The choice is kept for the next start. `SNUSRS_CONFIG_DIR`, if set when the server starts, takes its place.
 
 The **Configuration** tab holds the registers of every FEC, hybrid and VMM. Rest the mouse on a register name to see what it does. **Configure** sends the configuration to the FECs, **Save** writes it to a file.
 
@@ -164,6 +181,14 @@ The histograms add up over the whole run. Channel occupancy above shows one nois
 #### One channel
 
 The **Channel** panel on the Live monitor tab shows the charge (ADC), fine time (TDC) and coarse time (BCID) spectra of one channel, with its hits, means and its mask, trim and test pulse in the active configuration. Choose the VMM and channel there, step with ◀ ▶, or click a channel in *Channel occupancy*, in a *Channel × ADC* heatmap or in *Hits per channel*. The spectra add up like the other histograms and are cleared with them.
+
+The plots follow the plot window of the BabyMIND front-end program:
+
+- **Show** *4 channels*: the chosen channel and the next three, in one quantity; ◀ ▶ then step by four.
+- **Plot**: ADC, TDC and BCID together (one channel only), or one of them.
+- **Rebin** adds up 2 to 16 bins into one, **Log** makes the hits axis logarithmic, and **Full range** shows the whole range instead of the part with hits.
+- **Plot to file** saves the shown spectra as one PNG picture, **Data to file** as a CSV table with the chosen binning. The reference is in the picture only.
+- **Clear all histograms** is the same as *Reset histograms*: it clears every channel, not only the shown ones.
 
 #### Detector strips
 

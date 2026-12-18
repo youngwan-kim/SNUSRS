@@ -7,6 +7,7 @@ Run it next to a server started with SNUSRS_REPLY_PORT=16007, because the simula
 needs port 6007:
 
     python sim/fec_simulator.py [capture.pcapng]
+    python sim/fec_simulator.py --case source       # cases: see scenarios.py
 """
 import argparse
 import select
@@ -20,6 +21,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPO / "Scripts"), str(REPO / "vmm-web")]
 from debug_packet import extract_udp, open_capture  # noqa: E402
+from sim import scenarios  # noqa: E402
 from sim.chips import TEMPERATURE_MV as ADC_MV, Detector  # noqa: E402
 
 PORT_VMMAPP, PORT_S6, PORT_VMMASIC, PORT_I2C, PORT_FEC = 6600, 6602, 6603, 6604, 6007
@@ -158,9 +160,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("capture", nargs="?", help="pcapng file to replay instead of simulated chips")
     parser.add_argument("--rate", type=float, default=200, help="frames per second (default 200)")
+    parser.add_argument("--case", default="pulser", choices=["pulser", "source", "cosmics", "faulty"],
+                        help="what the simulated chips see (default pulser); see sim/scenarios.py")
     args = parser.parse_args()
     simulator = FecSimulator(load_frames(args.capture) if args.capture else [], rate_hz=args.rate)
-    source = f"{len(simulator.frames)} recorded frames" if simulator.frames else "simulated chips"
+    source = f"{len(simulator.frames)} recorded frames" if simulator.frames \
+        else "simulated chips: " + scenarios.apply(simulator, args.case)
     print(f"Simulated FEC on 127.0.0.1 with {source}. Ctrl+C to stop.")
     try:
         while True:

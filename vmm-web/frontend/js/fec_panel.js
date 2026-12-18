@@ -70,6 +70,8 @@ function renderState(state) {
   // never hidden behind the expert switch while acquisition is on
   enable('acq-stop-btn', mine && loaded && !run.active && (state.acq_running || expert));
   enable('mon-reset-btn', manual);
+  enable('ch-clear-btn', manual);
+  enable('cfg-folder-btn', mine);
   enable('cfg-load-btn', mine && !run.active && !run.message);
   enable('cfg-new-btn', mine && !run.active && !run.message);
   enable('cfg-save-btn', mine && loaded);
