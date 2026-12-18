@@ -11,10 +11,12 @@
 <body>
 
 <header id="top">
+  <nav id="pages"><a class="active" data-page="geometry">Geometry</a><a data-page="convert">Conversion</a></nav>
   <button id="open-capture">Open capture…</button>
-  <button id="open-geometry">Open geometry…</button>
+  <button id="open-geometry" title="A geometry file of vmm-sdat, or a project">Open geometry…</button>
   <button id="save-geometry" disabled>Save</button>
   <button id="save-geometry-as" disabled>Save geometry as…</button>
+  <button id="save-project-as" disabled title="Geometry and parameters in one file">Save project as…</button>
   <span class="gap"></span>
   <button id="undo" disabled title="Ctrl+Z">Undo</button>
   <button id="redo" disabled title="Ctrl+Shift+Z">Redo</button>
@@ -22,7 +24,7 @@
   <span id="geometry-name" class="names"></span>
 </header>
 
-<div class="layout">
+<div class="layout page-geometry">
   <aside id="left">
     <fieldset id="palette-box">
       <legend>VMMs</legend>
@@ -103,6 +105,31 @@
   </aside>
 </div>
 
+<div class="page-convert" id="convert-page" hidden>
+  <div class="card"><span class="card-title">Captures</span>
+    <div class="toolbar"><button id="add-capture">Add capture…</button>
+      <button id="add-folder" title="Every capture of the folder of the open one">Add all of this folder</button></div>
+    <ul id="capture-list"></ul>
+    <div class="path-row"><label for="output">Output folder</label>
+      <input type="text" id="output" spellcheck="false" placeholder="reco, next to each capture"></div>
+    <p class="note">Each conversion gets its own folder with the ROOT file, geometry, parameters, command and log.</p>
+  </div>
+  <div class="card"><span class="card-title">Parameters</span>
+    <p class="note" id="no-detector">Build or open a geometry first.</p>
+    <div id="parameters"></div>
+    <button id="reset-parameters">Set to defaults</button>
+  </div>
+  <div class="card"><span class="card-title">convertFile</span>
+    <p id="program"></p>
+    <pre id="command"></pre>
+    <div class="toolbar"><button id="convert" class="primary">Convert</button>
+      <button id="copy-arguments" title="For DAQ → Processing (convertFile) in vmm-web">Copy arguments for vmm-web</button></div>
+    <div class="table-wrap"><table class="list"><thead><tr><th>Capture</th><th>State</th><th>Time</th><th>Result</th><th></th></tr></thead>
+      <tbody id="jobs"></tbody></table></div>
+    <pre id="job-log" hidden></pre>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <dialog id="file-dialog">
@@ -143,6 +170,7 @@
 <script src="/static/js/drawing.js"></script>
 <script src="/static/js/panels.js"></script>
 <script src="/static/js/check.js"></script>
+<script src="/static/js/convert.js"></script>
 <script src="/static/js/main.js"></script>
 </body>
 </html>

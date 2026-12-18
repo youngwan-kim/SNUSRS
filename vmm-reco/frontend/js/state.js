@@ -8,6 +8,7 @@ const State = {
   path: null,                                   // file of the geometry
   saved: null,                                  // geometry as it was saved, to know of changes
   undo: [], redo: [],
+  parameters: { detectors: {} },                // only what differs from the defaults; see project.py
   detector: null,                               // number of the detector shown
   selection: [],                                // names of the selected VMMs
 };

@@ -3,9 +3,11 @@ Server of the interface. It listens on this computer only, works for one user an
 but the last captures read: the geometry lives in the page and comes with every request.
 """
 import os
+import shlex
 import threading
 import webbrowser
 from collections import OrderedDict
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -16,14 +18,25 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from vmmreco import geometry as geo
 from vmmreco import preview
+from vmmreco import project as prj
 from vmmreco.capture import MAX_HITS, Capture, CaptureError, read_capture
+from vmmreco.convert import LOG, ConvertError, Job, Queue, command, find_program, need_program
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND, SHARED = ROOT / "frontend", ROOT.parent / "vmm-web" / "frontend"
 LOCAL = {"127.0.0.1", "localhost", "::1"}
 CAPTURES = (".pcapng", ".pcap")
 
-app = FastAPI(title="VMM Reco")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.queue = Queue()
+    yield
+    app.state.queue.stop()
+
+
+app = FastAPI(title="VMM Reco", lifespan=lifespan)
 app.state.start_capture = None
 
 
@@ -40,6 +53,8 @@ async def local_only(request: Request, call_next):
 
 @app.exception_handler(geo.GeometryError)
 @app.exception_handler(CaptureError)
+@app.exception_handler(prj.ProjectError)
+@app.exception_handler(ConvertError)
 async def refused(request: Request, exc: ValueError):
     return JSONResponse({"detail": str(exc)}, status_code=400)
 
@@ -61,6 +76,17 @@ class SaveGeometry(Body):
     path: str
     geometry: dict
     overwrite: bool = False
+
+
+class SaveProject(SaveGeometry):
+    parameters: dict
+
+
+class Convert(Body):
+    captures: list[str] = Field(min_length=1)
+    geometry: dict
+    parameters: dict
+    output: str = ""                # folder; empty: "reco" next to each capture
 
 
 class Edit(Body):
@@ -142,13 +168,19 @@ def open_capture(body: OpenCapture):
 
 @app.post("/api/geometry/load")
 def load_geometry(body: LoadGeometry):
-    geometry, notes = geo.load(body.path)
-    return {"geometry": geometry, "notes": notes}
+    """A geometry file of vmm-sdat, or a project, which has parameters too."""
+    project, notes = prj.load(body.path)
+    return {**project, "notes": notes}
 
 
 @app.post("/api/geometry/save")
 def save_geometry(body: SaveGeometry):
     return {"path": str(geo.save(body.geometry, body.path, body.overwrite))}
+
+
+@app.post("/api/project/save")
+def save_project(body: SaveProject):
+    return {"path": str(prj.save({"geometry": body.geometry, "parameters": body.parameters}, body.path, body.overwrite))}
 
 
 @app.post("/api/geometry/edit")
@@ -162,6 +194,57 @@ def check(body: Check):
     geo.validate(body.geometry)
     return preview.check_mapping(get_capture(body.path, body.hits), body.geometry, body.detector, body.window,
                                  body.bc, body.tac)
+
+
+@app.get("/api/parameters")
+def parameters():
+    """What the form shows."""
+    return {"common": prj.COMMON, "detector": prj.DETECTOR, "program": find_program()}
+
+
+def _project(body: Convert) -> dict:
+    return {"geometry": geo.validate(body.geometry), "parameters": body.parameters}
+
+
+@app.post("/api/convert/command")
+def convert_command(body: Convert):
+    """The command line as it would be run in the folder of the conversion."""
+    return {"command": shlex.join(command(find_program() or "convertFile", Path(body.captures[0]), _project(body)))}
+
+
+@app.post("/api/convert")
+def convert(body: Convert):
+    need_program()
+    project = _project(body)
+    jobs = [Job(Path(c), project, Path(body.output) if body.output else None) for c in body.captures]
+    for job in jobs:
+        command("convertFile", job.capture, project)        # refuse now what cannot work
+    app.state.queue.add(jobs)
+    return [job.public() for job in jobs]
+
+
+@app.get("/api/jobs")
+def jobs():
+    return [job.public() for job in reversed(app.state.queue.jobs)]
+
+
+@app.post("/api/jobs/{number}/cancel")
+def cancel(number: int):
+    job = app.state.queue.get(number)
+    job.cancel()
+    return job.public()
+
+
+@app.get("/api/jobs/{number}/log")
+def job_log(number: int):
+    """The last part of the output of convertFile."""
+    job = app.state.queue.get(number)
+    try:
+        with open((job.folder or Path()) / LOG, "rb") as f:
+            f.seek(max(0, f.seek(0, os.SEEK_END) - 100_000))
+            return {"log": f.read().decode(errors="replace")}
+    except OSError:
+        return {"log": job.message}
 
 
 app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
