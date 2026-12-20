@@ -9,6 +9,7 @@ Data acquisition, slow control and analysis tools for VMM3a hybrids read out wit
 | Path | Content |
 |---|---|
 | [`vmm-web/`](vmm-web) | DAQ control: configuration, calibration, runs, live monitoring and alarms |
+| [`vmm-reco/`](vmm-reco) | Detector geometry, conversion with vmm-sdat and plots of the clusters, with an interface or on the command line |
 | [`Scripts/debug_packet.py`](Scripts/debug_packet.py) | Prints the packets and hits per VMM of a pcapng file |
 | [`Scripts/plot_vmmsdat.C`](Scripts/plot_vmmsdat.C) | ROOT macro: plots from the output of vmm-sdat |
 | [`Scripts/plot_hitmap.py`](Scripts/plot_hitmap.py) | 2D hit maps from the histograms of `plot_vmmsdat.C` |
@@ -17,6 +18,7 @@ Data acquisition, slow control and analysis tools for VMM3a hybrids read out wit
 **Contents**
 
 - [Workflow](#workflow): [with vmm-web](#with-vmm-web), [with vmmsc](#with-vmmsc), [analysis](#analysis)
+- [Geometry and conversion (`vmm-reco`)](#geometry-and-conversion-vmm-reco)
 - [DAQ control (`vmm-web`)](#daq-control-vmm-web)
   - Start: [Setup on the DAQ PC](#setup-on-the-daq-pc), [Taking data](#taking-data), [Who can control](#who-can-control), [Without hardware](#without-hardware)
   - Prepare: [Configuration](#configuration), [Calibration](#calibration), [Health check](#health-check)
@@ -43,7 +45,9 @@ First set up the hardware (gas flow, HV, SRS and hybrid connections) and check t
 
 ### Analysis
 
-Convert a pcapng file with `convertFile` of vmm-sdat, in `vmm-sdat/build`:
+With [`vmm-reco`](#geometry-and-conversion-vmm-reco), see the hits on a drawing of the detector, correct the mapping, convert and look at the clusters.
+
+Or convert a pcapng file directly with `convertFile` of vmm-sdat, in `vmm-sdat/build`:
 
 ```bash
 ./convertFile -f filename.pcapng -geo ../run/GEMTest.json -save [[1],[0,1],[1]] -bc 44.444
@@ -55,7 +59,24 @@ Plot the result with the ROOT macro. The path of `libvmm-sdat.so` is written in 
 root -l -b -q 'Scripts/plot_vmmsdat.C("file.root")'
 ```
 
+## Geometry and conversion (`vmm-reco`)
+
+![Geometry page with two VMMs mapped wrongly and the suggestions to correct them](docs/images/reco_geometry.png)
+
+*VMM 1.6 is reversed and VMM 1.1 has odd and even channels swapped: both are found from hits at the same time.*
+
+```bash
+cd vmm-reco
+python3 -m venv .venv
+.venv/bin/pip install -e '.[desktop]'
+.venv/bin/vmmreco gui --window run.pcapng
+```
+
+The geometry is saved in the format of `convertFile -geo`. Conversions need vmm-sdat, found as under [convertFile after each subrun](#convertfile-after-each-subrun); **Copy arguments for vmm-web** on the Conversion page gives the arguments to paste there. More in [`vmm-reco/README.md`](vmm-reco/README.md).
+
 ## DAQ control (`vmm-web`)
+
+A short tour with more pictures is in [`vmm-web/README.md`](vmm-web/README.md).
 
 One interface for configuration, runs and monitoring. It opens as a desktop window on the DAQ PC and in a browser on other computers. The server owns the hardware, so closing a window does not stop a run.
 
@@ -198,7 +219,7 @@ The plots follow the plot window of the BabyMIND front-end program:
 - `-axis`: `[[[detector, plane], 1], …]` counts the strips of that plane from the other end.
 - *Odd and even channels swapped* corresponds to `-map gem_swapped`.
 
-The dialog also shows the matching convertFile options. The vmm-sdat code we could read has no `-geo` geometry file, so geometry files are not read; Micromegas mappings (`-map mm1`) are not supported either. The map is saved in `~/snusrs_data/strip_map.json`.
+The dialog also shows the matching convertFile options. These are the options of older versions of vmm-sdat. Newer ones take a geometry file instead (`-geo`), which is not read here: make it with [`vmm-reco`](#geometry-and-conversion-vmm-reco). Micromegas mappings (`-map mm1`) are not supported either. The map is saved in `~/snusrs_data/strip_map.json`.
 
 #### Noisy and dead channels
 

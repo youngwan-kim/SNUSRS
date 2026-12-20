@@ -1,0 +1,94 @@
+# vmm-reco
+
+Builds the detector geometry for `convertFile` of vmm-sdat from what the data show, with an interface or on the command line. You see the hits of a capture on a drawing of the detector and correct the mapping until it is right.
+
+It then runs `convertFile` with exactly that geometry and shows the clusters. Captures come from [`vmm-web`](../vmm-web/README.md), tcpdump or dumpcap.
+
+**Contents:** [Setup](#setup), [First steps](#first-steps), [Geometry](#geometry), [Conversion](#conversion), [Results](#results), [Command line](#command-line), [Tests and samples](#tests-and-samples)
+
+![Geometry page](../docs/images/reco_geometry.png)
+
+*All pictures show simulated data. VMM 1.6 is reversed and VMM 1.1 has odd and even channels swapped; the suggestions on the right correct both.*
+
+## Setup
+
+```
+cd SNUSRS/vmm-reco
+python3 -m venv .venv
+.venv/bin/pip install -e '.[desktop]'               # without [desktop]: no window of its own
+.venv/bin/vmmreco gui --window                      # without --window: in the browser
+```
+
+ROOT and vmm-sdat are only needed for converting. In the browser, Ctrl+C in the terminal stops the program; the window ends it when closed, after conversions under way. The interface is only reachable from the same computer; from another one, use `ssh -L 8090:localhost:8090 <DAQ PC>` and open `http://localhost:8090`.
+
+## First steps
+
+With an example of vmm-sdat, if it is next to SNUSRS:
+
+1. `.venv/bin/vmmreco gui --window ../../vmm-sdat/run/example.pcapng`
+2. **Open geometry…**: `example_normal_geometry.json` in the same folder. Reverse a VMM on purpose to see the drawing change and a suggestion appear, then **Undo**.
+3. *Conversion*: choose an output folder, then **Convert**.
+4. **Results** in the line of the conversion.
+
+With your own capture, give its path in step 1, or use **Open capture…**.
+
+## Geometry
+
+1. **Open capture…**: the VMMs with data appear on the left, with their hits per channel.
+2. **Open geometry…** (a file of vmm-sdat) or **New detector…** (strips or pads).
+3. Drag VMMs, from the list or in the drawing. Dropped on another VMM, the two change places. The arrow on a VMM points from channel 0 to channel 63.
+4. The operations on the right change the selected VMMs; *Channels* changes single ones.
+5. *Suggestions* appear if hits at the same time fit another mapping much better. *Problems* lists mistakes, and traps of `convertFile`.
+
+Pads work the same way; the numbers are the channels:
+
+![Pad detector with four VMMs](../docs/images/reco_pads.png)
+
+The mapping check cannot see whether a whole plane is mirrored: compare with the position of a source or a collimator. Large files are shown from their first 2 million hits. MAXI-ROC files cannot be previewed; the times of files in triggered mode (TRG) are not right.
+
+## Conversion
+
+![Conversion page](../docs/images/reco_conversion.png)
+
+Needs `convertFile` of vmm-sdat: on the PATH, in `~/vmm-sdat/build`, or given in `SNUSRS_CONVERT` (as for vmm-web).
+
+The page *Conversion* has the captures, the parameters (changed ones in bold, explanations on pointing at them) and the command that follows from them. Each conversion gets a folder of its own, by default in `reco` next to the capture: ROOT file, geometry, project, command and log. Use that project to see how a file was made: the parameters that vmm-sdat stores in the ROOT file are wrong.
+
+**Save project as…** keeps geometry and parameters in one file, `*.vmmreco.json`, for the interface and the command line. **Copy arguments for vmm-web** is for *DAQ → Processing* there.
+
+If ROOT from Homebrew fails with `__configuration/abi.h not found`, the Command Line Tools of Apple are older than those it was built with: update them in System Settings.
+
+## Results
+
+![Results page](../docs/images/reco_results.png)
+
+*Results* in the list of conversions, or **Open ROOT file…** for any file of `convertFile`: cluster map, sizes, charges, charge sharing, time between the planes, and single clusters (click the map). **Compare with…** shows a second file with the same binning, for example after changing a parameter.
+
+![A single cluster: charge and time per strip](../docs/images/reco_cluster.png)
+
+vmm-sdat writes every cluster of a pad detector twice, also in its own histograms. Here they are counted once; take care in your own analysis.
+
+## Command line
+
+```
+vmmreco info run.pcapng
+vmmreco geometry check geo.json run.pcapng
+vmmreco geometry new --strips 256x256 --x 2.0,2.1,2.2,2.3 --y 2.4,2.5,2.6,2.7 -o geo.json
+vmmreco preview run.pcapng --geo geo.json -o preview.html
+vmmreco convert run1.pcapng run2.pcapng --project gem.vmmreco.json
+vmmreco convert run.pcapng --geo geo.json --set bc=40 --set 1.dt=100 --dry-run
+vmmreco results reco/run1_20261218-201500
+```
+
+`vmmreco convert -h` lists the parameters.
+
+VMMs are written FEC.VMM, with the FEC ID in the data (10.0.0.2 is 2).
+
+## Tests and samples
+
+```
+.venv/bin/pip install -e '.[dev]' && .venv/bin/pytest
+.venv/bin/python tests/make_sample.py strips sample.pcapng     # or pads: a capture with a known mapping
+```
+
+Some tests use the examples in `vmm-sdat/run`, expected next to SNUSRS (or `VMMRECO_EXAMPLES`).
