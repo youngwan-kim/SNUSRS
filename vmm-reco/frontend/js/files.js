@@ -1,5 +1,6 @@
 // Dialog for files on the computer of the server
-// chooseFile({title, kind: 'capture' | 'json', save: false, name}) → full path, or null
+// chooseFile({title, kind: 'capture' | 'root' | 'json', save: false, name}) → full path, or null.
+// Runs of vmm-web (captures) and conversions of whole runs (ROOT files) are folders that can be chosen.
 const Files = { folder: localStorage.getItem('folder') || '' };
 
 function chooseFile({ title, kind, save = false, name = '' }) {
@@ -27,6 +28,24 @@ function chooseFile({ title, kind, save = false, name = '' }) {
     $('file-folder').value = here.folder;
     $('file-up').disabled = !here.parent;
     selected = null;
+    const pick = (row, name) => {
+      $('file-list').querySelector('.selected')?.classList.remove('selected');
+      row.classList.add('selected');
+      selected = name;
+      if (save) $('file-name').value = name;
+    };
+    const runs = (here.runs ?? []).map(run => {
+      const inside = element('button', { textContent: '📁', title: 'Show the files of this folder' });
+      inside.onclick = e => { e.stopPropagation(); show(join(run.name)); };
+      const what = kind === 'root' ? `whole run, ${run.subruns} subrun${run.subruns === 1 ? '' : 's'}`
+        : [`run, ${run.subruns} subrun${run.subruns === 1 ? '' : 's'}`, run.type, run.comment].filter(Boolean).join(' · ');
+      const row = element('div', { className: 'run-row' }, element('span', { textContent: '▶ ' + run.name }),
+        element('span', { textContent: what }), element('span', {}, inside));
+      row.title = kind === 'root' ? 'All subruns of the run together' : 'All subruns of the run';
+      row.onclick = () => pick(row, run.name);
+      row.ondblclick = accept;
+      return row;
+    });
     const rows = here.folders.map(folderName => {
       const row = element('div', {}, element('span', { textContent: '📁 ' + folderName }));
       row.onclick = () => show(join(folderName));
@@ -36,16 +55,11 @@ function chooseFile({ title, kind, save = false, name = '' }) {
       const size = file.size < 1e6 ? `${Math.ceil(file.size / 1e3)} kB` : `${(file.size / 1e6).toFixed(1)} MB`;
       const row = element('div', {}, element('span', { textContent: file.name }), element('span', { textContent: size }),
         element('span', { textContent: new Date(file.time * 1000).toLocaleString('sv-SE').slice(0, 16) }));
-      row.onclick = () => {
-        $('file-list').querySelector('.selected')?.classList.remove('selected');
-        row.classList.add('selected');
-        selected = file.name;
-        if (save) $('file-name').value = file.name;
-      };
+      row.onclick = () => pick(row, file.name);
       row.ondblclick = accept;
       rows.push(row);
     }
-    $('file-list').replaceChildren(...rows);
+    $('file-list').replaceChildren(...runs, ...rows);
   }
 
   function accept() {

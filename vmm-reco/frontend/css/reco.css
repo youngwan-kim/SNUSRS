@@ -60,6 +60,8 @@ table.ch-table tr.hit-row td { background: var(--select); }
 #file-list div span + span { color: var(--text-dim); margin-left: 1rem; }
 #file-list .selected { background: var(--focus); color: #fff; }
 #file-list .selected span + span { color: #fff; }
+#file-list .run-row span:first-child { font-weight: 600; }
+#file-list .run-row button { padding: 0 .3rem; font-size: .8rem; line-height: 1.2; }
 .note.error:empty { display: none; }
 
 /* Conversion */
@@ -100,3 +102,5 @@ table.ch-table tr.hit-row td { background: var(--select); }
 .result-plot .plot { height: 250px; }
 .result-plot.wide .plot { height: 400px; }
 #cluster-number { width: 6rem; }
+
+#results-bar input.short { width: 4.5rem; }

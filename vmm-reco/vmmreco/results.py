@@ -13,11 +13,16 @@ from pathlib import Path
 import numpy as np
 import uproot
 
+from vmmreco import fit
+from vmmreco import runs
 from vmmreco.project import SUFFIX
 
 POSITIONS = {"": "Centre of mass", "_utpc": "µTPC (latest time)", "_charge2": "Charge squared", "_algo": "pos_algo"}
 MAX_ENTRIES = 5_000_000
 MAX_BINS = 256
+KEEP_OPEN = 8               # results kept in memory
+MIN_CELL = 50               # clusters for a cell of the gain map
+MIN_STRIP = 20              # clusters on a strip for its share of matched ones
 
 
 class ResultError(ValueError):
@@ -42,6 +47,12 @@ class Result:
                     self._columns[tree, name] = None if branch is None else \
                         branch.array(library="np", entry_stop=MAX_ENTRIES)
             return self._columns[tree, name]
+
+    parts: list = field(default_factory=list)            # the subruns of a run conversion, see Combined
+
+    def locate(self, entry: int) -> tuple[Path, int]:
+        """File and entry in it of an entry of clusters_detector."""
+        return self.path, entry
 
     def detectors(self) -> list[int]:
         found = [self.column(tree, "det") for tree in ("clusters_detector", "clusters_plane", "hits")]
@@ -79,6 +90,30 @@ class Result:
         return self._rows[detector]
 
 
+@dataclass
+class Combined(Result):
+    """All subruns of a run conversion as one: the columns of the parts one after the other."""
+
+    def column(self, tree: str, name: str) -> np.ndarray | None:
+        with self._lock:
+            if (tree, name) not in self._columns:
+                found = []
+                for p in self.parts:
+                    if (f := p.column(tree, name)) is not None:
+                        found.append(f)
+                    p._columns.pop((tree, name), None)          # kept once, here
+                self._columns[tree, name] = np.concatenate(found) if found else None
+            return self._columns[tree, name]
+
+    def locate(self, entry: int) -> tuple[Path, int]:
+        for part in self.parts:
+            here = min(part.entries.get("clusters_detector", 0), MAX_ENTRIES)
+            if entry < here:
+                return part.path, entry
+            entry -= here
+        raise ResultError("There is no such cluster")
+
+
 def _branches(tree) -> dict:
     return {b.name.split("/")[-1].split(".")[-1]: b for b in tree.itervalues(recursive=True)}
 
@@ -88,8 +123,11 @@ _opening = threading.Lock()
 
 
 def open_result(path) -> Result:
-    """A ROOT file, or the folder of a conversion. Kept in memory, as long as it does not change."""
+    """A ROOT file, the folder of a conversion, or that of a run's conversion (all subruns together).
+    Kept in memory, as long as it does not change."""
     path = Path(path).expanduser()
+    if path.is_dir() and (parts := runs.result_parts(path)):
+        return _combined(path, parts)
     if path.is_dir():
         found = sorted(path.glob("*.root"))
         if not found:
@@ -103,7 +141,23 @@ def open_result(path) -> Result:
     with _opening:
         if key not in _open:
             _open[key] = _read(path)
-            while len(_open) > 3:
+            while len(_open) > KEEP_OPEN:
+                _open.popitem(last=False)
+        _open.move_to_end(key)
+        return _open[key]
+
+
+def _combined(folder: Path, parts: list[Path]) -> Combined:
+    opened = [open_result(p) for p in parts]
+    key = (str(folder), *((str(r.path), r.path.stat().st_mtime_ns) for r in opened))
+    with _opening:
+        if key not in _open:
+            entries = {}
+            for r in opened:
+                for tree, n in r.entries.items():
+                    entries[tree] = entries.get(tree, 0) + n
+            _open[key] = Combined(folder, entries, opened[0].project, any(r.partial for r in opened), parts=opened)
+            while len(_open) > KEEP_OPEN:
                 _open.popitem(last=False)
         _open.move_to_end(key)
         return _open[key]
@@ -178,8 +232,66 @@ def _map(name, title, xs, ys, x, y, labels) -> dict:
             "counts": counts, "outside": out}
 
 
-def plots(results: list[Result], detector: int, position: str = "") -> dict:
-    """All plots of a detector for one file, or two to compare."""
+def _size(results: list[Result], detector: int, xs, ys) -> list[int]:
+    """Strips or pads in x and y: from the geometry of the project, else up to the last position with a cluster."""
+    for r in results:
+        for d in (r.project or {}).get("geometry", {}).get("detectors", []):
+            if d["id"] == detector and len(d["size"]) >= 2 and min(d["size"][:2]) > 0:
+                return list(d["size"][:2])
+    return [max([int(np.ceil(v.max())) + 1 for v in values if len(v)] or [1]) for values in (xs, ys)]
+
+
+def _uniformity(xs, ys, charges, fits, size, cells: int, unit: str) -> dict:
+    """Median charge of the clusters in the main peak, in cells × cells parts of the area. Cells with fewer than
+    MIN_CELL clusters have none. The spread is the RMS of the cells over their mean."""
+    x, y = _edges(-0.5, size[0] - 0.5, cells), _edges(-0.5, size[1] - 0.5, cells)
+    values, counts, spreads = [], [], []
+    for a, b, q, found in zip(xs, ys, charges, fits):
+        keep = np.abs(q - found["mean"]) <= 2 * found["sigma"] if found else np.ones(len(q), bool)
+        (i, good), (j, fine) = _bin(a[keep], x), _bin(b[keep], y)
+        inside = good & fine
+        cell, charge = (j * cells + i)[inside].astype(int), q[keep][inside]
+        n = np.bincount(cell, minlength=cells * cells)
+        median = np.full(cells * cells, np.nan)
+        order = np.lexsort((charge, cell))
+        starts = np.concatenate([[0], np.cumsum(n)])
+        for c in np.flatnonzero(n >= MIN_CELL):
+            median[c] = np.median(charge[order[starts[c]:starts[c + 1]]])
+        good_cells = median[np.isfinite(median)]
+        spreads.append(float(good_cells.std() / good_cells.mean()) if len(good_cells) > 1 and good_cells.mean() else None)
+        values.append([[None if not np.isfinite(v) else float(v) for v in row] for row in median.reshape(cells, cells)])
+        counts.append(n.reshape(cells, cells).tolist())
+    return {"name": "gain", "title": "Gain uniformity", "kind": "values", "x": {**x, "title": f"x ({unit})"},
+            "y": {**y, "title": f"y ({unit})"}, "values": values, "counts": counts, "spread": spreads,
+            "unit": "median ADC", "min": MIN_CELL, "peak": any(fits)}
+
+
+def _matching(plane_columns, names, unit) -> list[dict]:
+    """Share of the clusters of each plane, per strip, that have a partner in the other plane."""
+    made = []
+    plane, place, matched = plane_columns
+    for p in (0, 1):
+        on = [(v[q == p].astype(float), m[q == p].astype(bool)) for v, q, m in zip(place, plane, matched)]
+        if not any(len(v) for v, _ in on):
+            continue
+        axis = _strips([v for v, _ in on])
+        shares, overall = [], []
+        for v, m in on:
+            index, inside = _bin(v, axis)
+            total = np.bincount(index[inside].astype(int), minlength=axis["bins"])
+            good = np.bincount(index[inside].astype(int), weights=m[inside], minlength=axis["bins"])
+            shares.append([float(100 * g / t) if t >= MIN_STRIP else None for g, t in zip(good, total)])
+            overall.append(float(100 * m.mean()) if len(m) else None)
+        made.append({"name": f"matching{p}", "title": f"Matched with the other plane, {names[p]}", "kind": "share",
+                     "x": {**axis, "title": unit}, "counts": shares, "outside": [0] * len(on), "mean": overall,
+                     "median": [None] * len(on), "min": MIN_STRIP})
+    return made
+
+
+def plots(results: list[Result], detector: int, position: str = "", fe55: bool = False,
+          fit_range: tuple | None = None, cells: int = 8) -> dict:
+    """All plots of a detector for one file, or two to compare. fe55: look for the escape peak too;
+    fit_range: (low, high) in ADC for the fit of the main peak, else around the highest peak; cells: of the gain map."""
     if position not in POSITIONS:
         raise ResultError(f"There is no position {position}")
     present = sorted({d for r in results for d in r.detectors()})
@@ -213,6 +325,15 @@ def plots(results: list[Result], detector: int, position: str = "") -> dict:
             made.append(_hist(f"size{p}", f"Cluster size, {names[p]}", size, axis, f"{unit}s"))
         for p, charge in enumerate(charges):
             made.append(_hist(f"charge{p}", "Cluster charge" + ("" if pads else f", {names[p]}"), charge, _until(charge), "ADC"))
+        total = adc0 if pads else [a + b for a, b in zip(adc0, adc1)]
+        axis = _until(total, bins=120)
+        energy = _hist("energy", "Energy spectrum" + ("" if pads else " (charge x + y)"), total, axis, "ADC")
+        centres = axis["low"] + (np.arange(axis["bins"]) + 0.5) * axis["step"]
+        low, high = fit_range or (None, None)
+        energy["fit"] = [(fit.fe55 if fe55 else fit.fit_peak)(centres, np.array(c), low, high) for c in energy["counts"]]
+        energy["fe55"] = fe55
+        made.append(energy)
+        made.append(_uniformity(x, y, total, energy["fit"], _size(results, detector, x, y), cells, unit))
         if not pads:
             most = _until([np.maximum(a, b) for a, b in zip(adc0, adc1)], bins=80)
             made.append(_map("charges", "Charge in x and y", adc0, adc1, most, most, ("x (ADC)", "y (ADC)")))
@@ -226,6 +347,9 @@ def plots(results: list[Result], detector: int, position: str = "") -> dict:
         since = [(t - s) / 1e9 for t, s in zip(t0, start)]
         end = max([np.quantile(v, 0.999) for v in since if len(v)] + [1e-6])
         made.append(_hist("time", "Clusters during the run", since, _edges(0, end * 1.002, 100), "time (s)"))
+    each_plane = get("clusters_plane", "plane", f"pos{position}", "plane_coincidence")
+    if each_plane and not pads:
+        made += _matching(each_plane, names, unit)
     if hits:
         plane, place, _ = hits
         for p in range(2 if pads else 3):
@@ -261,11 +385,12 @@ def cluster(result: Result, detector: int, number: int = 0, near: list[float] | 
         number = int(close[np.searchsorted(close, number) % len(close)]) if len(close) else int(np.argmin(far))
     number = min(max(number, 0), len(rows) - 1)
     pads = result.is_pads(detector)
-    with uproot.open(result.path) as f:
+    file, entry = result.locate(int(rows[number]))
+    with uproot.open(file) as f:
         branches = _branches(f["clusters_detector"])
 
         def one(name):
-            return branches[name].array(library="np", entry_start=rows[number], entry_stop=rows[number] + 1)[0]
+            return branches[name].array(library="np", entry_start=entry, entry_stop=entry + 1)[0]
         start = float(one("time0"))
         planes = []
         for p in range(3):

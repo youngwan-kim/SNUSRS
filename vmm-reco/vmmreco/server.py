@@ -24,13 +24,14 @@ from vmmreco import geometry as geo
 from vmmreco import preview
 from vmmreco import project as prj
 from vmmreco import results as res
+from vmmreco import runs
 from vmmreco.capture import MAX_HITS, Capture, CaptureError, read_capture
-from vmmreco.convert import LOG, ConvertError, Job, Queue, command, find_program, need_program
+from vmmreco.convert import LOG, ConvertError, Queue, command, find_program, jobs_for, need_program
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND, SHARED = ROOT / "frontend", ROOT.parent / "vmm-web" / "frontend"
 LOCAL = {"127.0.0.1", "localhost", "::1"}
-CAPTURES = (".pcapng", ".pcap")
+CAPTURES = runs.CAPTURES
 
 
 
@@ -102,6 +103,10 @@ class Results(Body):
     paths: list[str] = Field(min_length=1, max_length=2)        # two: to compare
     detector: int | None = None                                 # None: the first
     position: str = ""                                          # see results.POSITIONS
+    fe55: bool = False                                          # look for the escape peak too
+    fit_low: float | None = None                                # ADC; both empty: around the highest peak
+    fit_high: float | None = None
+    cells: int = Field(8, ge=1, le=64)                          # of the gain map, in x and in y
 
 
 class Cluster(Body):
@@ -133,8 +138,8 @@ _reading = threading.Lock()
 
 
 def get_capture(path: str, hits: int | None) -> Capture:
-    """Read a file, or take it from memory if it has not changed."""
-    file = Path(path).expanduser()
+    """Read a file, or take it from memory if it has not changed. For a run of vmm-web: its first subrun."""
+    file = runs.first_capture(path)
     try:
         stat = file.stat()
     except OSError as exc:
@@ -156,19 +161,24 @@ def start():
 
 @app.get("/api/files")
 def files(folder: str = "", kind: str = "capture"):
-    """Folders, and the captures or JSON files in one folder."""
+    """Folders, and the captures, ROOT or JSON files in one folder. Runs of vmm-web (for captures) and the
+    conversions of whole runs (for ROOT files) are listed apart from the folders: they can be chosen."""
     here = Path(folder).expanduser() if folder else Path.cwd()
     here = here.resolve()
     if here.is_file():
         here = here.parent
     endings = CAPTURES if kind == "capture" else (".root",) if kind == "root" else (".json",)
-    folders, found = [], []
+    folders, found, whole = [], [], []
     try:
         for item in os.scandir(here):
             if item.name.startswith("."):
                 continue
             try:
-                if item.is_dir():
+                if item.is_dir() and kind == "capture" and runs.is_run(item.path):
+                    whole.append(runs.describe(item.path))
+                elif item.is_dir() and kind == "root" and (parts := runs.result_parts(item.path)):
+                    whole.append({"name": item.name, "subruns": len(parts)})
+                elif item.is_dir():
                     folders.append(item.name)
                 elif item.name.endswith(endings):
                     stat = item.stat()
@@ -178,15 +188,19 @@ def files(folder: str = "", kind: str = "capture"):
     except OSError as exc:
         raise CaptureError(f"Cannot open {here}: {exc.strerror}") from None
     return {"folder": str(here), "parent": str(here.parent) if here.parent != here else None,
-            "folders": sorted(folders, key=str.lower), "files": sorted(found, key=lambda f: f["name"].lower())}
+            "folders": sorted(folders, key=str.lower), "files": sorted(found, key=lambda f: f["name"].lower()),
+            "runs": sorted(whole, key=lambda r: r["name"].lower())}
 
 
 @app.post("/api/open")
 def open_capture(body: OpenCapture):
     capture = get_capture(body.path, body.hits)
-    return {"path": str(capture.path), "name": capture.path.name, "hits": capture.n_hits, "frames": capture.frames,
-            "lost_frames": capture.lost_frames, "sample": capture.truncated, "notes": capture.notes,
-            "vmms": capture.vmms()}
+    run = runs.describe(body.path) if runs.is_run(body.path) else None
+    notes = ([f"Run {run['name']}: {run['subruns']} subruns; the first one is shown"] if run else []) + capture.notes
+    return {"path": str(Path(body.path).expanduser()) if run else str(capture.path),
+            "name": f"{run['name']} ({run['subruns']} subruns)" if run else capture.path.name, "run": run,
+            "hits": capture.n_hits, "frames": capture.frames, "lost_frames": capture.lost_frames,
+            "sample": capture.truncated, "notes": notes, "vmms": capture.vmms(), "zero_snaplen": capture.zero_snaplen}
 
 
 @app.post("/api/geometry/load")
@@ -194,6 +208,13 @@ def load_geometry(body: LoadGeometry):
     """A geometry file of vmm-sdat, or a project, which has parameters too."""
     project, notes = prj.load(body.path)
     return {**project, "notes": notes}
+
+
+@app.get("/api/strip-map")
+def strip_map():
+    """The strip map of vmm-web's Live monitor as a geometry."""
+    geometry, saved = geo.load_strip_map()
+    return {"geometry": geometry, "saved": saved, "path": str(geo.strip_map_file())}
 
 
 @app.post("/api/geometry/save")
@@ -239,9 +260,9 @@ def convert_command(body: Convert):
 def convert(body: Convert):
     need_program()
     project = _project(body)
-    jobs = [Job(Path(c), project, Path(body.output) if body.output else None) for c in body.captures]
-    for job in jobs:
-        command("convertFile", job.capture, project)        # refuse now what cannot work
+    for c in body.captures:
+        command("convertFile", Path(c), project)            # refuse now what cannot work
+    jobs = jobs_for(body.captures, project, Path(body.output) if body.output else None)
     app.state.queue.add(jobs)
     return [job.public() for job in jobs]
 
@@ -277,8 +298,12 @@ def results(body: Results):
     if not detectors:
         raise res.ResultError("The file is empty: there are neither hits nor clusters in it")
     detector = body.detector if body.detector in detectors else detectors[0]
-    return {**res.plots(opened, detector, body.position), "detector": detector, "positions": res.POSITIONS,
-            "paths": [str(r.path) for r in opened], "partial": any(r.partial for r in opened)}
+    fit_range = (body.fit_low, body.fit_high) if body.fit_low is not None and body.fit_high is not None else None
+    if fit_range and fit_range[0] >= fit_range[1]:
+        raise res.ResultError("The fit range needs a lower and a higher end")
+    return {**res.plots(opened, detector, body.position, body.fe55, fit_range, body.cells), "detector": detector, "positions": res.POSITIONS,
+            "paths": [str(r.path) for r in opened], "partial": any(r.partial for r in opened),
+            "parts": [[str(p.path.parent) for p in r.parts] for r in opened]}
 
 
 @app.post("/api/results/cluster")

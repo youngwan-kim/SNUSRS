@@ -7,13 +7,14 @@ import ipaddress
 import struct
 
 LINKTYPE_ETHERNET = 1
+SNAPLEN = 262144      # largest packet kept; 0 ("no limit") makes libpcap on macOS refuse every packet
 _ETHERNET = bytes.fromhex("020000000001" "020000000002" "0800")
 
 
 def file_header() -> bytes:
     """Section header block and interface description block."""
     section = struct.pack("<IIIHHqI", 0x0A0D0D0A, 28, 0x1A2B3C4D, 1, 0, -1, 28)
-    interface = struct.pack("<IIHHII", 0x00000001, 20, LINKTYPE_ETHERNET, 0, 0, 20)
+    interface = struct.pack("<IIHHII", 0x00000001, 20, LINKTYPE_ETHERNET, 0, SNAPLEN, 20)
     return section + interface
 
 

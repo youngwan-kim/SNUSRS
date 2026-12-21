@@ -9,8 +9,9 @@ from vmmreco import geometry as geo
 from vmmreco import preview
 from vmmreco import project as prj
 from vmmreco import results as res
-from vmmreco.capture import MAX_HITS, CaptureError, read_capture
-from vmmreco.convert import LOG, ConvertError, Job, command, find_program, need_program
+from vmmreco import runs
+from vmmreco.capture import MAX_HITS, CaptureError, read_capture, repair, zero_snaplen
+from vmmreco.convert import LOG, ConvertError, command, find_program, jobs_for, need_program
 
 LEVEL = {"error": "ERROR  ", "warning": "Warning", "info": "Note   "}
 
@@ -42,10 +43,17 @@ def _load_project(path):
 
 
 def info(args):
-    capture = read_capture(args.capture, None if args.all else args.hits)
+    subruns = runs.subruns(args.capture) if Path(args.capture).expanduser().is_dir() else []
+    if Path(args.capture).expanduser().is_dir() and not subruns:
+        raise CaptureError(f"{args.capture} is a folder, but not a run of vmm-web")
+    capture = read_capture(subruns[0] if subruns else args.capture, None if args.all else args.hits)
     vmms = capture.vmms()
+    if subruns and not args.json:
+        print(f"Run {Path(args.capture).expanduser().resolve().name}: {len(subruns)} subruns; the first one follows")
+        for sub in subruns:
+            print(f"  {sub.parent.name}/{sub.name}  {sub.stat().st_size / 1e6:.1f} MB")
     if args.json:
-        print(json.dumps({"hits": capture.n_hits, "frames": capture.frames, "lost_frames": capture.lost_frames,
+        print(json.dumps({"subruns": [str(s) for s in subruns], "zero_snaplen": capture.zero_snaplen, "hits": capture.n_hits, "frames": capture.frames, "lost_frames": capture.lost_frames,
                           "sample": capture.truncated, "notes": capture.notes, "vmms": vmms}))
         return 0
     print(f"{capture.path.name}: {capture.n_hits} hits in {capture.frames} frames, {capture.lost_frames} lost"
@@ -72,6 +80,16 @@ def geometry_check(args):
     return status
 
 
+def _range(text: str) -> tuple[float, float]:
+    try:
+        low, high = (float(v) for v in text.split(","))
+    except ValueError:
+        raise argparse.ArgumentTypeError("write e.g. 700,1200") from None
+    if low >= high:
+        raise argparse.ArgumentTypeError("the first number must be the lower one")
+    return low, high
+
+
 def _size(text: str) -> list[int]:
     try:
         size = [int(x) for x in text.lower().split("x")]
@@ -84,6 +102,16 @@ def _size(text: str) -> list[int]:
 
 def geometry_new(args):
     operations = []
+    if args.vmm or args.from_vmm_web:
+        if args.vmm:
+            geometry = geo.from_strip_map(args.vmm, args.axis or "", args.swap)
+        else:
+            geometry, saved = geo.load_strip_map()
+            print(f"Strip map of vmm-web ({geo.strip_map_file()}): -vmm {saved.get('vmm')}"
+                  + (f" -axis {saved['axis']}" if saved.get("axis") else "") + (" odd/even swapped" if saved.get("swap") else ""))
+        status = _print_checks(geo.checks(geometry))
+        _write(Path(args.output), geo.sdat_text(geometry), args.force)
+        return status
     if args.strips:
         operations.append({"op": "add_detector", "kind": "strips", "size": args.strips, "detector": args.detector})
         for plane, names in enumerate((args.x, args.y)):
@@ -126,15 +154,19 @@ def convert(args):
         raise prj.ProjectError("The geometry has errors; --force converts anyway")
     if args.save:
         print(f"Written: {prj.save(project, args.save)}")
-    jobs = [Job(Path(c), project, Path(args.output) if args.output else None) for c in args.captures]
     if args.dry_run:
-        for job in jobs:
-            print(shlex.join(command(find_program() or "convertFile", job.capture, project)))
+        for c in args.captures:
+            for capture in runs.subruns(c) or [Path(c)]:
+                print(shlex.join(command(find_program() or "convertFile", capture, project)))
         return 0
     need_program()
-    failed = 0
+    jobs = jobs_for(args.captures, project, Path(args.output) if args.output else None)
+    failed, shown = 0, set()
     for job in jobs:
-        print(f"{job.capture.name} … ", end="", flush=True)
+        if job.run_folder and job.run_folder not in shown:
+            shown.add(job.run_folder)
+            print(f"Run, all subruns together: {job.run_folder}")
+        print(f"{job.public()['name']} … ", end="", flush=True)
         try:
             job.run()
         except KeyboardInterrupt:
@@ -142,19 +174,32 @@ def convert(args):
             print("stopped")
             return 130
         if job.state == "done":
-            print(f"{job.seconds:.1f} s\n  {job.root}")
+            print(f"{job.seconds:.1f} s" + (" (corrected copy, packet size limit was 0)" if job.repaired else "")
+                  + f"\n  {job.root}")
         else:
             failed += 1
             print(f"failed\n  {job.message}" + (f"\n  see {job.folder / LOG}" if job.folder else ""))
     return int(failed > 0)
 
 
+def fix(args):
+    with open(Path(args.capture).expanduser(), "rb") as f:
+        if not zero_snaplen(f.read(1 << 16)):
+            print(f"{args.capture} has no packet size limit of 0; nothing to correct")
+            return 0
+    target = Path(args.output).expanduser()
+    if target.exists() and not args.force:
+        raise CaptureError(f"{target} exists already; use --force to replace it")
+    print(f"Written: {target} ({repair(args.capture, target)} packet size limit(s) set to 262144)")
+    return 0
+
+
 def results(args):
     for path in args.files:
         r = res.open_result(path)
-        print(r.path)
+        print(f"{r.path}  (whole run: {', '.join(p.path.parent.name for p in r.parts)})" if r.parts else r.path)
         for d in r.detectors():
-            found = res.plots([r], d)
+            found = res.plots([r], d, fe55=args.fe55, fit_range=args.fit_range, cells=args.cells)
             info, by = found["files"][0], {p["name"]: p for p in found["plots"]}
             print(f"  Detector {d} ({'pads' if found['pads'] else 'strips'})")
             for label, value in (("hits", info["hits"]), ("clusters", info["clusters"])):
@@ -168,6 +213,20 @@ def results(args):
                 if name in by and by[name]["mean"][0] is not None:
                     unit = {"charge": " ADC", "delta": " ns"}.get(name.rstrip("012"), "")
                     print(f"    {by[name]['title'].lower():24} mean {by[name]['mean'][0]:.4g}, median {by[name]['median'][0]:.4g}{unit}")
+            peak = by.get("energy", {}).get("fit", [None])[0]
+            if peak:
+                print(f"    {'energy peak':24} {peak['mean']:.1f} ± {peak['mean_error']:.1f} ADC, FWHM {peak['fwhm']:.1f} ADC = "
+                      f"{peak['resolution']:.1f} % (fit {peak['low']:.0f}–{peak['high']:.0f} ADC, χ²/ndf {peak['chi2_ndf']:.2f})")
+                if args.fe55:
+                    print(f"    {'escape peak':24} " + (f"{peak['escape']['mean']:.1f} ADC, {peak['ratio']:.3f} of the main peak"
+                                                        if peak.get("escape") else "not found"))
+            elif "energy" in by:
+                print(f"    {'energy peak':24} no fit (too few clusters, or no peak in the range)")
+            if "gain" in by and by["gain"]["spread"][0] is not None:
+                g = by["gain"]
+                used = sum(v is not None for row in g["values"][0] for v in row)
+                print(f"    {'gain uniformity':24} RMS / mean {100 * g['spread'][0]:.1f} % over {used} of "
+                      f"{args.cells}×{args.cells} cells (≥ {g['min']} clusters each)")
     return 0
 
 
@@ -186,7 +245,7 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--all", action="store_true", help="read the whole file")
 
     c = commands.add_parser("info", help="FECs, VMMs and hits in a capture")
-    c.add_argument("capture")
+    c.add_argument("capture", help="pcapng or pcap file, or the folder of a run of vmm-web")
     c.add_argument("--json", action="store_true")
     reading(c)
     c.set_defaults(run=info)
@@ -202,6 +261,12 @@ def parser() -> argparse.ArgumentParser:
     kind = c.add_mutually_exclusive_group(required=True)
     kind.add_argument("--strips", type=_size, metavar="256x256", help="strips in x and y")
     kind.add_argument("--pads", type=_size, metavar="8x8", help="pads in x and y, 8x8 per VMM")
+    kind.add_argument("--vmm", metavar="'[[0,0,2,0],…]'", help="strips from a map like vmm-web's Strip map and "
+                      "convertFile's old -vmm: [detector, plane, fec, vmm], 64 strips per VMM in order")
+    kind.add_argument("--from-vmm-web", action="store_true", help="the strip map saved by vmm-web "
+                      "(~/snusrs_data/strip_map.json, or in SNUSRS_DATA_DIR)")
+    c.add_argument("--axis", metavar="'[[[0,1],1]]'", help="with --vmm: planes counted from the other end")
+    c.add_argument("--swap", action="store_true", help="with --vmm: odd and even channels swapped (gem_swapped)")
     c.add_argument("--x", metavar="2.0,2.1", help="VMMs (FEC.VMM) of plane 0 in order, or all VMMs for pads")
     c.add_argument("--y", metavar="2.2,2.3", help="VMMs of plane 1 in order")
     c.add_argument("--detector", type=int, default=0)
@@ -224,7 +289,8 @@ def parser() -> argparse.ArgumentParser:
                             epilog="names for --set, and their defaults:\n" + "\n".join(
                                 f"  {s['name']:9} {s['label']} ({s['default'] if s['default'] != '' else 'none'})"
                                 for s in prj.COMMON + prj.DETECTOR))
-    c.add_argument("captures", nargs="+", metavar="capture")
+    c.add_argument("captures", nargs="+", metavar="capture", help="captures, or folders of runs of vmm-web "
+                   "(every subrun is converted, into one folder for the run)")
     source = c.add_mutually_exclusive_group(required=True)
     source.add_argument("--project", help="project of the interface (.vmmreco.json)")
     source.add_argument("--geo", help="geometry file; the parameters have their defaults")
@@ -236,8 +302,19 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--force", action="store_true", help="convert although the geometry has errors")
     c.set_defaults(run=convert)
 
+    c = commands.add_parser("repair", help="copy a capture of vmm-web's old built-in recorder (packet size limit 0) "
+                            "so that convertFile reads it")
+    c.add_argument("capture")
+    c.add_argument("output")
+    c.add_argument("--force", action="store_true", help="replace an existing file")
+    c.set_defaults(run=fix)
+
     c = commands.add_parser("results", help="numbers of converted files")
-    c.add_argument("files", nargs="+", help="ROOT files, or folders of conversions")
+    c.add_argument("files", nargs="+", help="ROOT files, folders of conversions, or of the conversion of a whole run")
+    c.add_argument("--fe55", action="store_true", help="also fit the argon escape peak at about half of the main peak")
+    c.add_argument("--fit-range", type=_range, metavar="LOW,HIGH", help="ADC range for the fit of the main peak "
+                   "(default: around the highest peak)")
+    c.add_argument("--cells", type=int, default=8, help="cells in x and y of the gain map (default 8)")
     c.set_defaults(run=results)
 
     c = commands.add_parser("gui", help="open the interface")
