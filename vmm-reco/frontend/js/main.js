@@ -32,6 +32,18 @@ $('open-geometry').addEventListener('click', async () => {
   refreshChecks();
 });
 
+$('strip-map').addEventListener('click', async () => {
+  if (!await mayDiscard()) return;
+  let answer;
+  try { answer = await api('/api/strip-map'); } catch (e) { return toast(e.message); }
+  // not saved yet: it is a new geometry made from vmm-web's map
+  Object.assign(State, { geometry: answer.geometry, saved: null, path: null, undo: [], redo: [], selection: [], detector: null });
+  toast(`Strip map of vmm-web: -vmm ${answer.saved.vmm}${answer.saved.axis ? ' -axis ' + answer.saved.axis : ''}`
+    + `${answer.saved.swap ? ', odd and even swapped' : ''}. Save it to use it with convertFile.`, 'ok');
+  changed();
+  refreshChecks();
+});
+
 const isProject = path => path.endsWith('.vmmreco.json');
 
 async function save(path, overwrite) {

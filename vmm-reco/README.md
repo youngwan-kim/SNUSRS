@@ -4,7 +4,7 @@ Builds the detector geometry for `convertFile` of vmm-sdat from what the data sh
 
 It then runs `convertFile` with exactly that geometry and shows the clusters. Captures come from [`vmm-web`](../vmm-web/README.md), tcpdump or dumpcap.
 
-**Contents:** [Setup](#setup), [First steps](#first-steps), [Geometry](#geometry), [Conversion](#conversion), [Results](#results), [Command line](#command-line), [Tests and samples](#tests-and-samples)
+**Contents:** [Setup](#setup), [First steps](#first-steps), [Geometry](#geometry), [Conversion](#conversion), [Runs of vmm-web](#runs-of-vmm-web), [Results](#results), [Command line](#command-line), [Tests and samples](#tests-and-samples)
 
 ![Geometry page](../docs/images/reco_geometry.png)
 
@@ -35,7 +35,7 @@ With your own capture, give its path in step 1, or use **Open capture…**.
 ## Geometry
 
 1. **Open capture…**: the VMMs with data appear on the left, with their hits per channel.
-2. **Open geometry…** (a file of vmm-sdat) or **New detector…** (strips or pads).
+2. **Open geometry…** (a file of vmm-sdat), **From vmm-web** (the strip map of vmm-web's Live monitor) or **New detector…** (strips or pads).
 3. Drag VMMs, from the list or in the drawing. Dropped on another VMM, the two change places. The arrow on a VMM points from channel 0 to channel 63.
 4. The operations on the right change the selected VMMs; *Channels* changes single ones.
 5. *Suggestions* appear if hits at the same time fit another mapping much better. *Problems* lists mistakes, and traps of `convertFile`.
@@ -58,6 +58,12 @@ The page *Conversion* has the captures, the parameters (changed ones in bold, ex
 
 If ROOT from Homebrew fails with `__configuration/abi.h not found`, the Command Line Tools of Apple are older than those it was built with: update them in System Settings.
 
+## Runs of vmm-web
+
+A run folder of vmm-web (`Run_0033` with `run.json` and `SubRun_*`) can be chosen like a capture: in **Open capture…** it is a row of its own (📁 shows its files). The Geometry page shows its first subrun. **Convert** converts every subrun, into one folder for the run: `Run_0033/reco/Run_0033_<time>/SubRun_000/…`. **Whole run** in the list of conversions, or that folder in **Open ROOT file…**, shows all subruns together; *Subrun* chooses one of them.
+
+Captures of vmm-web's built-in recorder made before 21 December 2026 have a packet size limit (snaplen) of 0, and convertFile reads no packet of them on macOS. vmmreco notices this and converts a corrected copy, marked \* in the list of conversions. It deletes the copy afterwards and does not change the capture itself. `vmmreco repair old.pcapng fixed.pcapng` makes such a copy to keep.
+
 ## Results
 
 ![Results page](../docs/images/reco_results.png)
@@ -74,10 +80,13 @@ vmm-sdat writes every cluster of a pad detector twice, also in its own histogram
 vmmreco info run.pcapng
 vmmreco geometry check geo.json run.pcapng
 vmmreco geometry new --strips 256x256 --x 2.0,2.1,2.2,2.3 --y 2.4,2.5,2.6,2.7 -o geo.json
+vmmreco geometry new --from-vmm-web -o geo.json            # or --vmm '[[0,0,2,0],…]' [--axis …] [--swap]
 vmmreco preview run.pcapng --geo geo.json -o preview.html
 vmmreco convert run1.pcapng run2.pcapng --project gem.vmmreco.json
 vmmreco convert run.pcapng --geo geo.json --set bc=40 --set 1.dt=100 --dry-run
+vmmreco convert ~/snusrs_data/source/Run_0033 --project gem.vmmreco.json     # every subrun
 vmmreco results reco/run1_20261218-201500
+vmmreco repair old.pcapng fixed.pcapng
 ```
 
 `vmmreco convert -h` lists the parameters.

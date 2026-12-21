@@ -12,8 +12,9 @@
 
 <header id="top">
   <nav id="pages"><a class="active" data-page="geometry">Geometry</a><a data-page="convert">Conversion</a><a data-page="results">Results</a></nav>
-  <button id="open-capture">Open capture…</button>
+  <button id="open-capture" title="A pcapng or pcap file, or a run of vmm-web">Open capture…</button>
   <button id="open-geometry" title="A geometry file of vmm-sdat, or a project">Open geometry…</button>
+  <button id="strip-map" title="The strip map of vmm-web's Live monitor (Strip map…), as a geometry">From vmm-web</button>
   <button id="save-geometry" disabled>Save</button>
   <button id="save-geometry-as" disabled>Save geometry as…</button>
   <button id="save-project-as" disabled title="Geometry and parameters in one file">Save project as…</button>
@@ -60,7 +61,7 @@
       <h2>Build the geometry of a detector</h2>
       <ol>
         <li><b>Open a capture</b> (pcapng). The VMMs with data appear on the left.</li>
-        <li><b>Open a geometry</b> file of vmm-sdat, or make a <b>new detector</b>.</li>
+        <li><b>Open a geometry</b> file of vmm-sdat, take the strip map of vmm-web (<b>From vmm-web</b>), or make a <b>new detector</b>.</li>
         <li>Drag VMMs to their strips or pads, and correct them until the hits look right.</li>
         <li><b>Save</b>, and give the file to convertFile with <code>-geo</code>.</li>
       </ol>
@@ -107,7 +108,7 @@
 
 <div class="page-convert" id="convert-page" hidden>
   <div class="card"><span class="card-title">Captures</span>
-    <div class="toolbar"><button id="add-capture">Add capture…</button>
+    <div class="toolbar"><button id="add-capture" title="A capture, or a run of vmm-web: all its subruns">Add capture…</button>
       <button id="add-folder" title="Every capture of the folder of the open one">Add all of this folder</button></div>
     <ul id="capture-list"></ul>
     <div class="path-row"><label for="output">Output folder</label>
@@ -132,7 +133,8 @@
 
 <div class="page-results" id="results-page" hidden>
   <div class="toolbar" id="results-bar">
-    <button id="open-result">Open ROOT file…</button>
+    <button id="open-result" title="A ROOT file of convertFile, or the conversion of a whole run">Open ROOT file…</button>
+    <label class="inline" id="result-part-label" hidden>Subrun <select id="result-part"></select></label>
     <button id="compare-result" disabled>Compare with…</button>
     <button id="compare-end" hidden>End comparison</button>
     <label class="inline">Detector <select id="result-detector" disabled></select></label>

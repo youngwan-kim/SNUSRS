@@ -12,6 +12,7 @@ id0 is the strip, or the x index of the pad; id1 the y index of the pad. -1: not
 Channel 0 comes first in every list. Files are those of vmm-sdat (convertFile -geo).
 """
 import copy
+import os
 import json
 from pathlib import Path
 
@@ -453,6 +454,79 @@ def edit(geometry: dict, operations: list) -> dict:
         for detector in new["detectors"]:
             _grow(new, detector)
     return validate(new)
+
+
+# ── vmm-web ──────────────────────────────────────────────────────────────────
+
+def _list(value, name: str) -> list:
+    if isinstance(value, str):
+        value = value.strip()
+        if not value:
+            return []
+        try:
+            value = json.loads(value)
+        except ValueError:
+            raise GeometryError(f"{name}: not a list like in convertFile") from None
+    if not isinstance(value, list):
+        raise GeometryError(f"{name}: not a list like in convertFile")
+    return value
+
+
+def from_strip_map(vmm, axis="", swap: bool = False) -> dict:
+    """A strip geometry from the strip map of vmm-web's Live monitor, written like convertFile's old options:
+    vmm [[detector, plane, fec, vmm], …] (VMMs of a plane follow each other, 64 strips each),
+    axis [[[detector, plane], 1], …] (strips of the plane counted from the other end), swap (gem_swapped)."""
+    entries, flips = _list(vmm, "-vmm"), {}
+    for item in _list(axis, "-axis"):
+        try:
+            (det, plane), flip = item
+            flips[int(det), int(plane)] = bool(flip)
+        except (TypeError, ValueError):
+            raise GeometryError("-axis: give [[detector, plane], flip] for every plane") from None
+    planes: dict[tuple, list[str]] = {}
+    for item in entries:
+        if not (isinstance(item, list) and len(item) == 4 and all(type(x) is int for x in item)):
+            raise GeometryError("-vmm: give [detector, plane, fec, vmm] for every VMM")
+        det, plane, fec, number = item
+        if plane not in (0, 1):
+            raise GeometryError(f"-vmm: [{det},{plane},{fec},{number}]: the plane is 0 or 1")
+        if any(f"{fec}.{number}" in names for names in planes.values()):
+            raise GeometryError(f"-vmm: FEC {fec} VMM {number} appears twice")
+        planes.setdefault((det, plane), []).append(f"{fec}.{number}")
+    if not planes:
+        raise GeometryError("The strip map has no VMMs")
+    g = empty()
+    for det in sorted({d for d, _ in planes}):
+        add_detector(g, "strips", [N_CH * len(planes.get((det, p), [])) for p in (0, 1)], det)
+    for (det, plane), names in sorted(planes.items()):
+        n = N_CH * len(names)
+        for index, name in enumerate(names):
+            fec, number = parse_vmm(name)
+            strips = [index * N_CH + (ch ^ 1 if swap else ch) for ch in range(N_CH)]
+            if flips.get((det, plane)):
+                strips = [n - 1 - s for s in strips]
+            _replace(g, {"fec": fec, "vmm": number, "detector": [det] * N_CH, "plane": [plane] * N_CH,
+                         "id0": strips, "id1": None})
+    return validate(g)
+
+
+def strip_map_file() -> Path:
+    """Where vmm-web keeps its strip map."""
+    return Path(os.environ.get("SNUSRS_DATA_DIR") or "~/snusrs_data").expanduser() / "strip_map.json"
+
+
+def load_strip_map(path=None) -> tuple[dict, dict]:
+    """(geometry, the strip map as vmm-web saved it)."""
+    path = Path(path).expanduser() if path else strip_map_file()
+    try:
+        saved = json.loads(path.read_text())
+    except OSError:
+        raise GeometryError(f"There is no strip map of vmm-web in {path}: set it under Live monitor → Strip map…") from None
+    except ValueError:
+        raise GeometryError(f"{path} is not a strip map of vmm-web") from None
+    if not isinstance(saved, dict):
+        raise GeometryError(f"{path} is not a strip map of vmm-web")
+    return from_strip_map(saved.get("vmm", ""), saved.get("axis", ""), bool(saved.get("swap"))), saved
 
 
 # ── checks ───────────────────────────────────────────────────────────────────

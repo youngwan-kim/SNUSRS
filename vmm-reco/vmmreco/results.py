@@ -13,11 +13,13 @@ from pathlib import Path
 import numpy as np
 import uproot
 
+from vmmreco import runs
 from vmmreco.project import SUFFIX
 
 POSITIONS = {"": "Centre of mass", "_utpc": "µTPC (latest time)", "_charge2": "Charge squared", "_algo": "pos_algo"}
 MAX_ENTRIES = 5_000_000
 MAX_BINS = 256
+KEEP_OPEN = 8               # results kept in memory
 
 
 class ResultError(ValueError):
@@ -42,6 +44,12 @@ class Result:
                     self._columns[tree, name] = None if branch is None else \
                         branch.array(library="np", entry_stop=MAX_ENTRIES)
             return self._columns[tree, name]
+
+    parts: list = field(default_factory=list)            # the subruns of a run conversion, see Combined
+
+    def locate(self, entry: int) -> tuple[Path, int]:
+        """File and entry in it of an entry of clusters_detector."""
+        return self.path, entry
 
     def detectors(self) -> list[int]:
         found = [self.column(tree, "det") for tree in ("clusters_detector", "clusters_plane", "hits")]
@@ -79,6 +87,30 @@ class Result:
         return self._rows[detector]
 
 
+@dataclass
+class Combined(Result):
+    """All subruns of a run conversion as one: the columns of the parts one after the other."""
+
+    def column(self, tree: str, name: str) -> np.ndarray | None:
+        with self._lock:
+            if (tree, name) not in self._columns:
+                found = []
+                for p in self.parts:
+                    if (f := p.column(tree, name)) is not None:
+                        found.append(f)
+                    p._columns.pop((tree, name), None)          # kept once, here
+                self._columns[tree, name] = np.concatenate(found) if found else None
+            return self._columns[tree, name]
+
+    def locate(self, entry: int) -> tuple[Path, int]:
+        for part in self.parts:
+            here = min(part.entries.get("clusters_detector", 0), MAX_ENTRIES)
+            if entry < here:
+                return part.path, entry
+            entry -= here
+        raise ResultError("There is no such cluster")
+
+
 def _branches(tree) -> dict:
     return {b.name.split("/")[-1].split(".")[-1]: b for b in tree.itervalues(recursive=True)}
 
@@ -88,8 +120,11 @@ _opening = threading.Lock()
 
 
 def open_result(path) -> Result:
-    """A ROOT file, or the folder of a conversion. Kept in memory, as long as it does not change."""
+    """A ROOT file, the folder of a conversion, or that of a run's conversion (all subruns together).
+    Kept in memory, as long as it does not change."""
     path = Path(path).expanduser()
+    if path.is_dir() and (parts := runs.result_parts(path)):
+        return _combined(path, parts)
     if path.is_dir():
         found = sorted(path.glob("*.root"))
         if not found:
@@ -103,7 +138,23 @@ def open_result(path) -> Result:
     with _opening:
         if key not in _open:
             _open[key] = _read(path)
-            while len(_open) > 3:
+            while len(_open) > KEEP_OPEN:
+                _open.popitem(last=False)
+        _open.move_to_end(key)
+        return _open[key]
+
+
+def _combined(folder: Path, parts: list[Path]) -> Combined:
+    opened = [open_result(p) for p in parts]
+    key = (str(folder), *((str(r.path), r.path.stat().st_mtime_ns) for r in opened))
+    with _opening:
+        if key not in _open:
+            entries = {}
+            for r in opened:
+                for tree, n in r.entries.items():
+                    entries[tree] = entries.get(tree, 0) + n
+            _open[key] = Combined(folder, entries, opened[0].project, any(r.partial for r in opened), parts=opened)
+            while len(_open) > KEEP_OPEN:
                 _open.popitem(last=False)
         _open.move_to_end(key)
         return _open[key]
@@ -261,11 +312,12 @@ def cluster(result: Result, detector: int, number: int = 0, near: list[float] | 
         number = int(close[np.searchsorted(close, number) % len(close)]) if len(close) else int(np.argmin(far))
     number = min(max(number, 0), len(rows) - 1)
     pads = result.is_pads(detector)
-    with uproot.open(result.path) as f:
+    file, entry = result.locate(int(rows[number]))
+    with uproot.open(file) as f:
         branches = _branches(f["clusters_detector"])
 
         def one(name):
-            return branches[name].array(library="np", entry_start=rows[number], entry_stop=rows[number] + 1)[0]
+            return branches[name].array(library="np", entry_start=entry, entry_stop=entry + 1)[0]
         start = float(one("time0"))
         planes = []
         for p in range(3):

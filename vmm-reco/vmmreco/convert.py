@@ -10,6 +10,8 @@ Runs convertFile of vmm-sdat. Every conversion has a folder of its own:
         conversion.json             capture, command, duration, how it ended
         convertFile.log
 
+A run of vmm-web gets one such folder per subrun, inside a folder of the run (see runs.py).
+
 The parameters in the ROOT file itself are not reliable: vmm-sdat writes the charge ratio under most names.
 """
 import json
@@ -26,6 +28,8 @@ from pathlib import Path
 
 from vmmreco import geometry as geo
 from vmmreco import project as prj
+from vmmreco import runs
+from vmmreco.capture import repair, zero_snaplen
 
 LOG = "convertFile.log"
 
@@ -57,6 +61,8 @@ def _stem(capture: Path) -> str:
 
 
 def command(program: str, capture: Path, project: dict) -> list[str]:
+    """The command in the folder of a conversion; for a run, that of its first subrun."""
+    capture = runs.first_capture(capture)
     return [program, *prj.arguments(project, f"{_stem(capture)}.pcapng", "geometry.json", "calibration.json")]
 
 
@@ -65,11 +71,14 @@ class Job:
     capture: Path
     project: dict
     output: Path | None = None          # folder for the folders of the conversions
+    run_folder: Path | None = None      # folder of the conversion of a whole run, for a subrun
+    part: str | None = None             # name of the subrun, e.g. SubRun_000
     id: int = field(default_factory=count(1).__next__)
     state: str = "waiting"              # running, done, failed, cancelled
     folder: Path | None = None
     root: Path | None = None
     message: str = ""
+    repaired: bool = False              # a corrected copy of the capture was converted, see capture.repair
     started: float | None = None
     seconds: float | None = None
     process: subprocess.Popen | None = None
@@ -77,7 +86,9 @@ class Job:
 
     def public(self) -> dict:
         seconds = self.seconds if self.seconds is not None else time.time() - self.started if self.started else None
-        return {"id": self.id, "capture": str(self.capture), "name": self.capture.name, "state": self.state,
+        name = f"{self.run_folder.name.rsplit('_', 1)[0]} / {self.part}" if self.run_folder else self.capture.name
+        return {"id": self.id, "capture": str(self.capture), "name": name, "state": self.state,
+                "run": self.run_folder and str(self.run_folder), "repaired": self.repaired,
                 "folder": self.folder and str(self.folder), "root": self.root and str(self.root),
                 "size": self.root.stat().st_size if self.root and self.root.exists() else None,
                 "message": self.message, "started": self.started, "seconds": seconds}
@@ -116,20 +127,22 @@ class Job:
         if not capture.is_file():
             raise ConvertError(f"There is no file {capture}")
         words = command(program, capture, self.project)         # checks the project first
-        parent = (self.output or capture.parent / "reco").expanduser().resolve()
-        base = f"{_stem(capture)}_{time.strftime('%Y%m%d-%H%M%S')}"
-        for n in count(1):
-            folder = parent / (base if n == 1 else f"{base}_{n}")
+        if self.run_folder:
+            folder = self.run_folder / self.part
             try:
                 folder.mkdir(parents=True)
-                break
-            except FileExistsError:
-                if not parent.is_dir():
-                    raise ConvertError(f"{parent} is not a folder") from None
             except OSError as exc:
-                raise ConvertError(f"Cannot write to {parent} ({exc.strerror}); choose another output folder") from None
+                raise ConvertError(f"Cannot make {folder} ({exc.strerror}); choose another output folder") from None
+        else:
+            folder = new_folder((self.output or capture.parent / "reco").expanduser().resolve(), _stem(capture))
         self.folder = folder
-        (folder / f"{_stem(capture)}.pcapng").symlink_to(capture)
+        with open(capture, "rb") as f:
+            broken = zero_snaplen(f.read(1 << 16))
+        if broken:          # convertFile (libpcap of macOS) would read no packet; the copy goes after the conversion
+            repair(capture, folder / f"{_stem(capture)}.pcapng")
+            self.repaired = True
+        else:
+            (folder / f"{_stem(capture)}.pcapng").symlink_to(capture)
         (folder / "geometry.json").write_text(geo.sdat_text(self.project["geometry"]))
         (folder / f"project{prj.SUFFIX}").write_text(prj.text(self.project))
         calibration = (self.project.get("parameters") or {}).get("cal")
@@ -167,10 +180,46 @@ class Job:
         finally:
             if self.seconds is None:
                 self._end("failed", "The conversion was interrupted")
+            capture = self.capture.expanduser().resolve()
+            if self.repaired:           # the copy is as large as the capture; a link is enough from now on
+                copy = self.folder / f"{_stem(capture)}.pcapng"
+                copy.unlink(missing_ok=True)
+                copy.symlink_to(capture)
             (self.folder / "conversion.json").write_text(json.dumps({
-                "capture": str(self.capture.expanduser().resolve()), "command": words, "state": self.state,
+                "capture": str(capture), "command": words, "state": self.state,
                 "message": self.message, "started": self.started, "seconds": self.seconds,
-                "root": self.root and self.root.name}, indent=2))
+                "root": self.root and self.root.name, "corrected_copy": self.repaired}, indent=2))
+
+
+def new_folder(parent: Path, stem: str) -> Path:
+    """A new folder <stem>_<time> in parent, with _2, _3 … if that exists already."""
+    base = f"{stem}_{time.strftime('%Y%m%d-%H%M%S')}"
+    for n in count(1):
+        folder = parent / (base if n == 1 else f"{base}_{n}")
+        try:
+            folder.mkdir(parents=True)
+            return folder
+        except FileExistsError:
+            if not parent.is_dir():
+                raise ConvertError(f"{parent} is not a folder") from None
+        except OSError as exc:
+            raise ConvertError(f"Cannot write to {parent} ({exc.strerror}); choose another output folder") from None
+
+
+def jobs_for(paths: list, project: dict, output: Path | None = None) -> list[Job]:
+    """One job per capture, and one per subrun of a run of vmm-web. The folder of a run's conversion is made here."""
+    jobs = []
+    for path in map(Path, paths):
+        captures = runs.subruns(path) if path.expanduser().is_dir() else []
+        if not captures:
+            if path.expanduser().is_dir():
+                raise ConvertError(f"{path} is neither a capture nor a run of vmm-web (run.json and SubRun_* folders)")
+            jobs.append(Job(path, project, output))
+            continue
+        run = path.expanduser().resolve()
+        folder = new_folder((output or run / "reco").expanduser().resolve(), run.name)
+        jobs += [Job(c, project, output, folder, c.parent.name) for c in captures]
+    return jobs
 
 
 def _reason(log: Path, code: int | None) -> str:

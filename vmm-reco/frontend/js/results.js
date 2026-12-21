@@ -1,5 +1,6 @@
 // Results page: plots of one ROOT file or of two, and single clusters. The server fills the histograms (vmmreco/results.py).
-const Results = { paths: [], detector: null, position: '', data: null, cluster: null, stale: false };
+const Results = { paths: [], detector: null, position: '', data: null, cluster: null, stale: false,
+  whole: null };       // conversion of a whole run shown, or one of its subruns: {path, parts}
 const FILE_COLORS = ['#2a78d6', '#d9622b'];
 const PLOT_AXIS = { showline: true, mirror: true, ticks: 'inside', zeroline: false };
 const formatCount = n => n === null || n === undefined ? '–' : n.toLocaleString('en');
@@ -13,6 +14,8 @@ async function loadResults() {
   try { data = await api('/api/results', asked); } catch (e) { toast(e.message); return false; }
   if (asked.paths !== Results.paths || asked.position !== Results.position) return;       // out of date
   Object.assign(Results, { data, paths: data.paths, detector: data.detector });
+  if (data.parts[0].length) Results.whole = { path: data.paths[0], parts: data.parts[0] };
+  else if (!Results.whole?.parts.includes(data.paths[0].replace(/\/[^/]*$/, ''))) Results.whole = null;
   renderResults();
   await loadCluster({ number: 0 });
   return true;
@@ -28,13 +31,23 @@ function renderResults() {
   $('result-detector').value = data.detector;
   $('result-position').replaceChildren(...Object.entries(data.positions).map(([value, textContent]) => element('option', { value, textContent })));
   $('result-position').value = Results.position;
+  const whole = Results.whole;
+  $('result-part-label').hidden = !whole;
+  if (whole) {
+    const name = path => path.split('/').pop();
+    $('result-part').replaceChildren(element('option', { value: whole.path, textContent: `Whole run (${whole.parts.length})` }),
+      ...whole.parts.map(p => element('option', { value: p, textContent: name(p) })));
+    $('result-part').value = whole.parts.find(p => Results.paths[0].startsWith(p + '/')) ?? whole.path;
+  }
 
   $('result-files').replaceChildren(...data.files.map((file, i) => {
     const parts = [`${formatCount(file.hits)} hits`, `${formatCount(file.clusters)} clusters`
       + (file.copies ? ' (vmm-sdat wrote every one twice; counted once here)' : '')];
     for (const m of file.matched ?? [])
       parts.push(`plane ${m.plane}: ${formatCount(m.clusters)} clusters, ${Math.round(100 * m.matched)} % matched`);
-    const line = element('p', {}, element('b', { textContent: `${'AB'[i]}  ` }), `${Results.paths[i].split('/').slice(-2).join('/')} — ${parts.join('; ')}`);
+    const runParts = data.parts[i].length;
+    const label = Results.paths[i].split('/').slice(-2).join('/') + (runParts ? ` (whole run, ${runParts} subrun${runParts === 1 ? '' : 's'})` : '');
+    const line = element('p', {}, element('b', { textContent: `${'AB'[i]}  ` }), `${label} — ${parts.join('; ')}`);
     line.title = Results.paths[i];
     if (two) { const mark = element('i'); mark.style.background = FILE_COLORS[i]; line.prepend(mark); }
     else line.firstChild.remove();
@@ -155,6 +168,7 @@ $('compare-result').addEventListener('click', async () => {
   const p = await chooseResult('Compare with'); if (p) setResults([Results.paths[0], p]);
 });
 $('compare-end').addEventListener('click', () => setResults([Results.paths[0]]));
+$('result-part').addEventListener('change', e => setResults([e.target.value, ...Results.paths.slice(1)]));
 $('result-detector').addEventListener('change', e => { Results.detector = Number(e.target.value); loadResults(); });
 $('result-position').addEventListener('change', e => { Results.position = e.target.value; loadResults(); });
 for (const id of ['result-log', 'normalise']) $(id).addEventListener('change', () => Results.data && renderResults());

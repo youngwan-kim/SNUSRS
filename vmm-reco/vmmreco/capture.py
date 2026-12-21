@@ -8,6 +8,7 @@ The hits and their times follow ParserSRS.cpp and convertFile.cpp of vmm-sdat (d
 The marker is the last time marker of the same VMM before the hit.
 """
 import mmap
+import shutil
 import struct
 from collections import Counter
 from dataclasses import dataclass, field
@@ -36,6 +37,47 @@ class CaptureError(ValueError):
     """The file cannot be read as VMM3a/SRS data. Shown to the user."""
 
 
+SNAPLEN = 262144
+ZERO_SNAPLEN = ("recorded with packet size limit 0 (built-in recorder of vmm-web before the fix): convertFile "
+                "reads no packet of it on macOS, so vmmreco converts a corrected copy")
+
+
+def zero_snaplen(data) -> list[tuple[int, str]]:
+    """(position, byte order) of every packet size limit (snaplen) that is 0, in a pcapng or pcap file.
+    libpcap of macOS skips every packet of such a file; vmm-web's built-in recorder wrote them before 2026-12-21."""
+    head = bytes(data[:4])
+    for order in "<>":
+        if len(data) >= 24 and struct.unpack(order + "I", head)[0] in (0xA1B2C3D4, 0xA1B23C4D):      # pcap
+            return [(16, order)] if struct.unpack_from(order + "I", data, 16)[0] == 0 else []
+    found, position, order = [], 0, "<"
+    while position + 20 <= len(data):
+        if bytes(data[position:position + 4]) == b"\x0a\x0d\x0d\x0a":
+            order = "<" if bytes(data[position + 8:position + 12]) == b"\x4d\x3c\x2b\x1a" else ">"
+        kind, length = struct.unpack_from(order + "II", data, position)
+        if length < 12 or length % 4:
+            break
+        if kind == 1 and struct.unpack_from(order + "I", data, position + 12)[0] == 0:
+            found.append((position + 12, order))
+        elif kind in (3, 6):            # the interfaces come before the packets
+            break
+        position += length
+    return found
+
+
+def repair(source, target) -> int:
+    """Copy a capture with its zero packet size limits set to 262144. The source is not changed.
+    Returns how many were set."""
+    source, target = Path(source).expanduser(), Path(target).expanduser()
+    with open(source, "rb") as f:
+        places = zero_snaplen(f.read(1 << 16))
+    shutil.copyfile(source, target)
+    with open(target, "r+b") as f:
+        for place, order in places:
+            f.seek(place)
+            f.write(struct.pack(order + "I", SNAPLEN))
+    return len(places)
+
+
 def bc_time_ns(bc_mhz: float) -> tuple[float, float]:
     """Length of a bunch crossing and of a BCID turn in ns, with the special cases of convertFile -bc."""
     if 44.4 <= bc_mhz <= 44.5:
@@ -59,6 +101,7 @@ class Capture:
     lost_frames: int = 0
     other_packets: int = 0
     truncated: bool = False     # the file has more hits than were read
+    zero_snaplen: bool = False  # needs a corrected copy for convertFile, see repair()
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -153,6 +196,9 @@ def _read(path: Path, data, max_hits) -> Capture:
     capture = _decode(path, b"".join(parts), np.repeat(np.array(fecs), sizes))
     capture.frames, capture.lost_frames, capture.truncated = frames, lost, truncated
     capture.other_packets = sum(reasons.values())
+    capture.zero_snaplen = bool(zero_snaplen(data[:1 << 16]))
+    if capture.zero_snaplen:
+        capture.notes.insert(0, f"{path.name} was {ZERO_SNAPLEN}")
     capture.notes += [f"{n} packet(s) skipped: {reason}" for reason, n in reasons.items()]
     return capture
 

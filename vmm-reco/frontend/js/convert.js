@@ -189,8 +189,15 @@ function renderJobs(jobs) {
       show.onclick = () => { Results.paths = [job.root]; Results.stale = true; showPage('results'); };
       buttons.append(' ', show);
     }
+    if (job.run && job.root) {
+      const whole = element('button', { textContent: 'Whole run', title: 'The clusters of all converted subruns of the run together' });
+      whole.onclick = () => { Results.paths = [job.run]; Results.stale = true; showPage('results'); };
+      buttons.append(' ', whole);
+    }
     const size = job.size === null ? '' : ` (${(job.size / 1e6).toFixed(1)} MB)`;
-    return element('tr', {}, element('td', { textContent: job.name }), element('td', { textContent: job.state, className: job.state }),
+    const name = element('td', { textContent: job.name + (job.repaired ? ' *' : '') });
+    if (job.repaired) name.title = 'Converted from a corrected copy: the file was written with packet size limit 0 (old built-in recorder of vmm-web)';
+    return element('tr', {}, name, element('td', { textContent: job.state, className: job.state }),
       element('td', { textContent: seconds(job.seconds) }),
       element('td', { textContent: job.root ? job.root + size : job.message }), buttons);
   }));
