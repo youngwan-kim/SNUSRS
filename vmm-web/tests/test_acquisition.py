@@ -63,6 +63,15 @@ def test_recorded_file_is_readable(tmp_path, frames):
     assert read == frames
 
 
+def test_recorded_file_keeps_whole_packets():
+    """The interface block allows packets up to 262144 bytes; with 0, libpcap (macOS) skips every packet."""
+    import struct
+    from acquisition.pcapng import SNAPLEN
+    header = file_header()
+    link, _, snaplen = struct.unpack_from("<HHI", header, 28 + 8)
+    assert (link, snaplen) == (1, SNAPLEN) and SNAPLEN >= 65535 + 42     # largest UDP datagram + headers
+
+
 def test_channel_spectra(frames, monkeypatch):
     """Per-channel spectra agree with a direct count, whatever the batch size."""
     import acquisition.monitor
