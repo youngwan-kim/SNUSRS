@@ -89,7 +89,7 @@ For the two-plane cases, enter this under *Strip map…* on the Live monitor:
 -vmm  [[0,0,1,0],[0,0,1,1],[0,1,1,2],[0,1,1,3]]
 ```
 
-The simulator sends no time markers. Its files can be opened in `vmm-reco`, but `convertFile` finds no clusters in them; use `vmm-reco/tests/make_sample.py` to try that part.
+The simulator sends time markers like a real FEC, so its runs can be converted with [`vmm-reco`](../vmm-reco/README.md) and give clusters: with `source`, a spot of Fe-55 clusters around strip 64 in both planes.
 
 ## Configuration
 
