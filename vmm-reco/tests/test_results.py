@@ -120,3 +120,45 @@ def test_wrong_files(tmp_path):
     (tmp_path / "empty").mkdir()
     with pytest.raises(results.ResultError, match="no ROOT file"):
         results.open_result(tmp_path / "empty")
+
+
+@needs_program
+def test_energy_gain_and_matching(converted, capsys):
+    """make_sample gives every particle about 1500 counts, shared by the strips of both planes."""
+    r = results.open_result(converted["strips"])
+    found = by_name(results.plots([r], 0))
+    energy = found["energy"]
+    peak = energy["fit"][0]
+    total = np.concatenate([a + b for a, b in [r.of(0, "clusters_detector", "adc0", "adc1")]])
+    assert peak and abs(peak["mean"] / np.median(total) - 1) < 0.05 and 0 < peak["resolution"] < 60
+    gain = found["gain"]
+    assert gain["kind"] == "values" and len(gain["values"][0]) == 8 and gain["spread"][0] < 0.05
+    for p in (0, 1):
+        assert found[f"matching{p}"]["mean"][0] > 95
+    # the fit range and the cells are taken
+    low, high = peak["mean"] - 300, peak["mean"] + 300
+    again = by_name(results.plots([r], 0, fe55=True, fit_range=(low, high), cells=4))
+    assert (again["energy"]["fit"][0]["low"], again["energy"]["fit"][0]["high"]) == (low, high)
+    assert again["energy"]["fe55"] and len(again["gain"]["values"][0]) == 4
+    # pads: energy and gain, no matching
+    pads = by_name(results.plots([results.open_result(converted["pads"])], 0))
+    assert pads["energy"]["fit"][0] and "gain" in pads and "matching0" not in pads
+    assert main(["results", str(converted["strips"]), "--fe55", "--fit-range", f"{low},{high}", "--cells", "4"]) == 0
+    out = capsys.readouterr().out
+    assert "energy peak" in out and "escape peak" in out and "gain uniformity" in out and "of 4×4 cells" in out
+    with pytest.raises(SystemExit):
+        main(["results", str(converted["strips"]), "--fit-range", "9,3"])
+
+
+@needs_program
+def test_fit_options_in_the_interface(converted):
+    from fastapi.testclient import TestClient
+    from vmmreco.server import app
+    client = TestClient(app, base_url="http://127.0.0.1:8090")
+    path = str(converted["strips"])
+    answer = client.post("/api/results", json={"paths": [path], "fe55": True, "fit_low": 2000, "fit_high": 4000, "cells": 5})
+    energy = by_name(answer.json())["energy"]
+    assert answer.status_code == 200 and energy["fit"][0]["low"] == 2000 and len(by_name(answer.json())["gain"]["values"][0]) == 5
+    refused = client.post("/api/results", json={"paths": [path], "fit_low": 900, "fit_high": 800})
+    assert refused.status_code == 400 and "lower and a higher" in refused.json()["detail"]
+    assert client.post("/api/results", json={"paths": [path], "cells": 0}).status_code == 422

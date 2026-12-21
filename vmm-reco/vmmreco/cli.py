@@ -80,6 +80,16 @@ def geometry_check(args):
     return status
 
 
+def _range(text: str) -> tuple[float, float]:
+    try:
+        low, high = (float(v) for v in text.split(","))
+    except ValueError:
+        raise argparse.ArgumentTypeError("write e.g. 700,1200") from None
+    if low >= high:
+        raise argparse.ArgumentTypeError("the first number must be the lower one")
+    return low, high
+
+
 def _size(text: str) -> list[int]:
     try:
         size = [int(x) for x in text.lower().split("x")]
@@ -189,7 +199,7 @@ def results(args):
         r = res.open_result(path)
         print(f"{r.path}  (whole run: {', '.join(p.path.parent.name for p in r.parts)})" if r.parts else r.path)
         for d in r.detectors():
-            found = res.plots([r], d)
+            found = res.plots([r], d, fe55=args.fe55, fit_range=args.fit_range, cells=args.cells)
             info, by = found["files"][0], {p["name"]: p for p in found["plots"]}
             print(f"  Detector {d} ({'pads' if found['pads'] else 'strips'})")
             for label, value in (("hits", info["hits"]), ("clusters", info["clusters"])):
@@ -203,6 +213,20 @@ def results(args):
                 if name in by and by[name]["mean"][0] is not None:
                     unit = {"charge": " ADC", "delta": " ns"}.get(name.rstrip("012"), "")
                     print(f"    {by[name]['title'].lower():24} mean {by[name]['mean'][0]:.4g}, median {by[name]['median'][0]:.4g}{unit}")
+            peak = by.get("energy", {}).get("fit", [None])[0]
+            if peak:
+                print(f"    {'energy peak':24} {peak['mean']:.1f} ± {peak['mean_error']:.1f} ADC, FWHM {peak['fwhm']:.1f} ADC = "
+                      f"{peak['resolution']:.1f} % (fit {peak['low']:.0f}–{peak['high']:.0f} ADC, χ²/ndf {peak['chi2_ndf']:.2f})")
+                if args.fe55:
+                    print(f"    {'escape peak':24} " + (f"{peak['escape']['mean']:.1f} ADC, {peak['ratio']:.3f} of the main peak"
+                                                        if peak.get("escape") else "not found"))
+            elif "energy" in by:
+                print(f"    {'energy peak':24} no fit (too few clusters, or no peak in the range)")
+            if "gain" in by and by["gain"]["spread"][0] is not None:
+                g = by["gain"]
+                used = sum(v is not None for row in g["values"][0] for v in row)
+                print(f"    {'gain uniformity':24} RMS / mean {100 * g['spread'][0]:.1f} % over {used} of "
+                      f"{args.cells}×{args.cells} cells (≥ {g['min']} clusters each)")
     return 0
 
 
@@ -287,6 +311,10 @@ def parser() -> argparse.ArgumentParser:
 
     c = commands.add_parser("results", help="numbers of converted files")
     c.add_argument("files", nargs="+", help="ROOT files, folders of conversions, or of the conversion of a whole run")
+    c.add_argument("--fe55", action="store_true", help="also fit the argon escape peak at about half of the main peak")
+    c.add_argument("--fit-range", type=_range, metavar="LOW,HIGH", help="ADC range for the fit of the main peak "
+                   "(default: around the highest peak)")
+    c.add_argument("--cells", type=int, default=8, help="cells in x and y of the gain map (default 8)")
     c.set_defaults(run=results)
 
     c = commands.add_parser("gui", help="open the interface")

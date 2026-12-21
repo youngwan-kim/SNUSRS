@@ -102,3 +102,5 @@ table.ch-table tr.hit-row td { background: var(--select); }
 .result-plot .plot { height: 250px; }
 .result-plot.wide .plot { height: 400px; }
 #cluster-number { width: 6rem; }
+
+#results-bar input.short { width: 4.5rem; }

@@ -103,6 +103,10 @@ class Results(Body):
     paths: list[str] = Field(min_length=1, max_length=2)        # two: to compare
     detector: int | None = None                                 # None: the first
     position: str = ""                                          # see results.POSITIONS
+    fe55: bool = False                                          # look for the escape peak too
+    fit_low: float | None = None                                # ADC; both empty: around the highest peak
+    fit_high: float | None = None
+    cells: int = Field(8, ge=1, le=64)                          # of the gain map, in x and in y
 
 
 class Cluster(Body):
@@ -294,7 +298,10 @@ def results(body: Results):
     if not detectors:
         raise res.ResultError("The file is empty: there are neither hits nor clusters in it")
     detector = body.detector if body.detector in detectors else detectors[0]
-    return {**res.plots(opened, detector, body.position), "detector": detector, "positions": res.POSITIONS,
+    fit_range = (body.fit_low, body.fit_high) if body.fit_low is not None and body.fit_high is not None else None
+    if fit_range and fit_range[0] >= fit_range[1]:
+        raise res.ResultError("The fit range needs a lower and a higher end")
+    return {**res.plots(opened, detector, body.position, body.fe55, fit_range, body.cells), "detector": detector, "positions": res.POSITIONS,
             "paths": [str(r.path) for r in opened], "partial": any(r.partial for r in opened),
             "parts": [[str(p.path.parent) for p in r.parts] for r in opened]}
 

@@ -141,6 +141,10 @@
     <label class="inline">Position <select id="result-position" disabled></select></label>
     <label class="inline"><input type="checkbox" id="result-log"> Log scale</label>
     <label class="inline" id="normalise-label" hidden><input type="checkbox" id="normalise" checked> Same area</label>
+    <span class="inline" title="Range of the fit of the main peak of the energy spectrum; empty: around the highest peak">Fit
+      <input type="number" id="fit-low" class="short" placeholder="auto"> – <input type="number" id="fit-high" class="short" placeholder="auto"> ADC</span>
+    <label class="inline" title="Also fit the argon escape peak, at about half of the main peak"><input type="checkbox" id="fe55"> Fe-55</label>
+    <label class="inline" title="Cells in x and y of the gain map">Cells <input type="number" id="cells" class="short" value="8" min="1" max="64"></label>
   </div>
   <p class="note" id="no-result">Convert a capture, or open a ROOT file of convertFile.</p>
   <div id="result-files"></div>

@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 import uproot
 
+from vmmreco import fit
 from vmmreco import runs
 from vmmreco.project import SUFFIX
 
@@ -20,6 +21,8 @@ POSITIONS = {"": "Centre of mass", "_utpc": "µTPC (latest time)", "_charge2": "
 MAX_ENTRIES = 5_000_000
 MAX_BINS = 256
 KEEP_OPEN = 8               # results kept in memory
+MIN_CELL = 50               # clusters for a cell of the gain map
+MIN_STRIP = 20              # clusters on a strip for its share of matched ones
 
 
 class ResultError(ValueError):
@@ -229,8 +232,66 @@ def _map(name, title, xs, ys, x, y, labels) -> dict:
             "counts": counts, "outside": out}
 
 
-def plots(results: list[Result], detector: int, position: str = "") -> dict:
-    """All plots of a detector for one file, or two to compare."""
+def _size(results: list[Result], detector: int, xs, ys) -> list[int]:
+    """Strips or pads in x and y: from the geometry of the project, else up to the last position with a cluster."""
+    for r in results:
+        for d in (r.project or {}).get("geometry", {}).get("detectors", []):
+            if d["id"] == detector and len(d["size"]) >= 2 and min(d["size"][:2]) > 0:
+                return list(d["size"][:2])
+    return [max([int(np.ceil(v.max())) + 1 for v in values if len(v)] or [1]) for values in (xs, ys)]
+
+
+def _uniformity(xs, ys, charges, fits, size, cells: int, unit: str) -> dict:
+    """Median charge of the clusters in the main peak, in cells × cells parts of the area. Cells with fewer than
+    MIN_CELL clusters have none. The spread is the RMS of the cells over their mean."""
+    x, y = _edges(-0.5, size[0] - 0.5, cells), _edges(-0.5, size[1] - 0.5, cells)
+    values, counts, spreads = [], [], []
+    for a, b, q, found in zip(xs, ys, charges, fits):
+        keep = np.abs(q - found["mean"]) <= 2 * found["sigma"] if found else np.ones(len(q), bool)
+        (i, good), (j, fine) = _bin(a[keep], x), _bin(b[keep], y)
+        inside = good & fine
+        cell, charge = (j * cells + i)[inside].astype(int), q[keep][inside]
+        n = np.bincount(cell, minlength=cells * cells)
+        median = np.full(cells * cells, np.nan)
+        order = np.lexsort((charge, cell))
+        starts = np.concatenate([[0], np.cumsum(n)])
+        for c in np.flatnonzero(n >= MIN_CELL):
+            median[c] = np.median(charge[order[starts[c]:starts[c + 1]]])
+        good_cells = median[np.isfinite(median)]
+        spreads.append(float(good_cells.std() / good_cells.mean()) if len(good_cells) > 1 and good_cells.mean() else None)
+        values.append([[None if not np.isfinite(v) else float(v) for v in row] for row in median.reshape(cells, cells)])
+        counts.append(n.reshape(cells, cells).tolist())
+    return {"name": "gain", "title": "Gain uniformity", "kind": "values", "x": {**x, "title": f"x ({unit})"},
+            "y": {**y, "title": f"y ({unit})"}, "values": values, "counts": counts, "spread": spreads,
+            "unit": "median ADC", "min": MIN_CELL, "peak": any(fits)}
+
+
+def _matching(plane_columns, names, unit) -> list[dict]:
+    """Share of the clusters of each plane, per strip, that have a partner in the other plane."""
+    made = []
+    plane, place, matched = plane_columns
+    for p in (0, 1):
+        on = [(v[q == p].astype(float), m[q == p].astype(bool)) for v, q, m in zip(place, plane, matched)]
+        if not any(len(v) for v, _ in on):
+            continue
+        axis = _strips([v for v, _ in on])
+        shares, overall = [], []
+        for v, m in on:
+            index, inside = _bin(v, axis)
+            total = np.bincount(index[inside].astype(int), minlength=axis["bins"])
+            good = np.bincount(index[inside].astype(int), weights=m[inside], minlength=axis["bins"])
+            shares.append([float(100 * g / t) if t >= MIN_STRIP else None for g, t in zip(good, total)])
+            overall.append(float(100 * m.mean()) if len(m) else None)
+        made.append({"name": f"matching{p}", "title": f"Matched with the other plane, {names[p]}", "kind": "share",
+                     "x": {**axis, "title": unit}, "counts": shares, "outside": [0] * len(on), "mean": overall,
+                     "median": [None] * len(on), "min": MIN_STRIP})
+    return made
+
+
+def plots(results: list[Result], detector: int, position: str = "", fe55: bool = False,
+          fit_range: tuple | None = None, cells: int = 8) -> dict:
+    """All plots of a detector for one file, or two to compare. fe55: look for the escape peak too;
+    fit_range: (low, high) in ADC for the fit of the main peak, else around the highest peak; cells: of the gain map."""
     if position not in POSITIONS:
         raise ResultError(f"There is no position {position}")
     present = sorted({d for r in results for d in r.detectors()})
@@ -264,6 +325,15 @@ def plots(results: list[Result], detector: int, position: str = "") -> dict:
             made.append(_hist(f"size{p}", f"Cluster size, {names[p]}", size, axis, f"{unit}s"))
         for p, charge in enumerate(charges):
             made.append(_hist(f"charge{p}", "Cluster charge" + ("" if pads else f", {names[p]}"), charge, _until(charge), "ADC"))
+        total = adc0 if pads else [a + b for a, b in zip(adc0, adc1)]
+        axis = _until(total, bins=120)
+        energy = _hist("energy", "Energy spectrum" + ("" if pads else " (charge x + y)"), total, axis, "ADC")
+        centres = axis["low"] + (np.arange(axis["bins"]) + 0.5) * axis["step"]
+        low, high = fit_range or (None, None)
+        energy["fit"] = [(fit.fe55 if fe55 else fit.fit_peak)(centres, np.array(c), low, high) for c in energy["counts"]]
+        energy["fe55"] = fe55
+        made.append(energy)
+        made.append(_uniformity(x, y, total, energy["fit"], _size(results, detector, x, y), cells, unit))
         if not pads:
             most = _until([np.maximum(a, b) for a, b in zip(adc0, adc1)], bins=80)
             made.append(_map("charges", "Charge in x and y", adc0, adc1, most, most, ("x (ADC)", "y (ADC)")))
@@ -277,6 +347,9 @@ def plots(results: list[Result], detector: int, position: str = "") -> dict:
         since = [(t - s) / 1e9 for t, s in zip(t0, start)]
         end = max([np.quantile(v, 0.999) for v in since if len(v)] + [1e-6])
         made.append(_hist("time", "Clusters during the run", since, _edges(0, end * 1.002, 100), "time (s)"))
+    each_plane = get("clusters_plane", "plane", f"pos{position}", "plane_coincidence")
+    if each_plane and not pads:
+        made += _matching(each_plane, names, unit)
     if hits:
         plane, place, _ = hits
         for p in range(2 if pads else 3):
