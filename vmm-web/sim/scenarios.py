@@ -39,14 +39,15 @@ class StripPlanes:
         self.rate_hz, self.place, self.charge, self.width = rate_hz, place, charge, width
 
     def hits(self, seconds: float, rng) -> dict[int, tuple]:
+        """{VMM: (channel, amplitude in ADC counts, time in s since the start of the period, tdc)}"""
         n = rng.poisson(self.rate_hz * seconds)
         if not n:
             return {}
         x, y = self.place(n, rng)
         charge, width = self.charge(n, rng), self.width(n, rng)
-        bcid, tdc = rng.integers(0, 4096, n), rng.integers(40, 200, n)
-        hits = [self._plane(0, x, charge, width, bcid, tdc, rng),
-                self._plane(1, y, charge, width, bcid, tdc, rng)]
+        when, tdc = np.sort(rng.uniform(0, seconds, n)), rng.integers(40, 200, n)      # time in the period, s
+        hits = [self._plane(0, x, charge, width, when, tdc, rng),
+                self._plane(1, y, charge, width, when, tdc, rng)]
         out = {}
         for vmm_offset, (strip, amplitude, b, t) in enumerate(hits):
             for half in (0, 1):
@@ -55,7 +56,7 @@ class StripPlanes:
         return out
 
     @staticmethod
-    def _plane(plane, centre, charge, width, bcid, tdc, rng):
+    def _plane(plane, centre, charge, width, when, tdc, rng):
         # each plane gets about half of the charge, with some spread between the two
         charge = charge * rng.normal(1, 0.08, len(charge)) / 2
         reach = np.ceil(3 * width).astype(int) + 1
@@ -68,7 +69,7 @@ class StripPlanes:
         share = 0.5 * (_erf(z(strip + 0.5)) - _erf(z(strip - 0.5)))
         amplitude = charge[event] * share + rng.normal(0, 3, len(event))         # 3 counts of noise
         time_spread = rng.integers(-3, 4, len(event))
-        return strip, amplitude, bcid[event], np.clip(tdc[event] + time_spread, 0, 255)
+        return strip, amplitude, when[event], np.clip(tdc[event] + time_spread, 0, 255)
 
 
 def fe55(rate_hz=2000.0, spot=(64.0, 64.0), spot_sigma=12.0, flood=False) -> StripPlanes:
