@@ -6,6 +6,7 @@ a calibration finds. Register positions are written out here on purpose and not 
 server, which would hide mistakes in its packing.
 """
 import math
+import os
 import struct
 
 import numpy as np
@@ -13,6 +14,10 @@ import numpy as np
 N_CH = 64
 TEMPERATURE_MV = 660            # about 35 °C
 TRUE_RESET_LATENCY, TRUE_TP_LATENCY = 50, 68
+# bunch clock of the time stamps: 40 MHz for the RD51 firmware (SNUSRS_CLOCK_SOURCE=3), else 44.4 MHz
+BC_MHZ = 40.0 if os.environ.get("SNUSRS_CLOCK_SOURCE") == "3" else 44.4444
+MARKER_SPAN = 16 * 4096         # a hit's offset from its marker is 0–15 turns of the BC counter
+HITS_PER_FRAME = 1400           # 8400 bytes of hits per frame, as before
 PULSE_SLOPE = [0.129, 0.245, 0.728, 1.107, 1.476, 2.166, 2.925, 3.94]
 PULSE_OFFSET = [172.1, 176.5, 175, 162, 156.5, 163.5, 151.33, 141.33]
 
@@ -96,13 +101,19 @@ class Chip:
         return pulsed, rng.poisson(noise_rate * seconds) * active
 
 
-def encode_hits(vmm, channel, adc, bcid, tdc) -> bytes:
-    """6-byte hit records."""
+def encode_hits(vmm, channel, adc, bcid, tdc, offset=0) -> bytes:
+    """6-byte hit records. offset: clock cycles since the time marker, in units of 4096 (0–15)."""
     records = np.empty(len(channel), dtype=[("d1", ">u4"), ("d2", ">u2")])
     bcid = np.asarray(bcid, np.uint32)
-    records["d1"] = np.uint32(vmm) << 22 | np.asarray(adc, np.uint32) << 12 | bcid ^ bcid >> 1
+    records["d1"] = (np.asarray(offset, np.uint32) << 27 | np.asarray(vmm, np.uint32) << 22
+                     | np.asarray(adc, np.uint32) << 12 | bcid ^ bcid >> 1)
     records["d2"] = 0xC000 | np.asarray(channel, np.uint32) << 8 | np.asarray(tdc, np.uint32)
     return records.tobytes()
+
+
+def encode_markers(vmms, cycle: int) -> bytes:
+    """Time markers (6 bytes each) of these VMMs at a clock cycle: 42 bits, bit 15 of data2 is 0."""
+    return b"".join(struct.pack(">IH", cycle >> 10 & 0xFFFFFFFF, vmm << 10 | cycle & 0x3FF) for vmm in vmms)
 
 
 class Detector:
@@ -114,6 +125,8 @@ class Detector:
         self.chips: dict[int, Chip] = {}        # by VMM number 0–15
         self._rng = np.random.default_rng(1)
         self._pulses = 0.0
+        self.bc_mhz = BC_MHZ
+        self.clock = 0                  # clock cycles since the start, as in the time markers
 
     def chip(self, number: int) -> Chip:
         if number not in self.chips:
@@ -129,42 +142,70 @@ class Detector:
                 self.chip(bit ^ 1).words = words    # within a hybrid the bits are swapped
 
     def records(self, seconds: float, registers: dict[int, int]) -> list[bytes]:
-        """Data of this period as payloads for data frames. registers: those of the FEC."""
+        """Data of this period as payloads for data frames. registers: those of the FEC.
+
+        Every hit gets a clock cycle within the period. Each frame starts with a time marker of
+        every configured VMM, so that vmm-sdat can give the hits times and find clusters.
+        """
+        start, cycles = self.clock, max(int(round(seconds * self.bc_mhz * 1e6)), 1)
+        self.clock += cycles
         self._pulses += self.pulse_rate * seconds
         pulses = int(self._pulses)
         self._pulses -= pulses
-        pulse_bcid = registers.get(9, 0) + TRUE_TP_LATENCY - registers.get(11, 0)
+        pulse_bcid = (registers.get(9, 0) + TRUE_TP_LATENCY - registers.get(11, 0)) % 4096
         counter_lag = TRUE_RESET_LATENCY - registers.get(2, 0)
-        # signals of particles (see scenarios.py): {VMM: (channel, amplitude in mV, bcid, tdc)}
+        # test pulses: at a fixed BCID, in turns of the BC counter within the period
+        turns = np.arange(-(-start // 4096), (start + cycles) // 4096 + 1) * 4096 + pulse_bcid
+        turns = turns[(turns >= start) & (turns < start + cycles)]
+        pulse_cycles = np.sort(self._rng.choice(turns, pulses)) if len(turns) and pulses \
+            else np.full(pulses, start + pulse_bcid)
+        # signals of particles (see scenarios.py): {VMM: (channel, amplitude in mV, time in s, tdc)}
         signals = self.source.hits(seconds, self._rng) if self.source else {}
-        out = []
+        parts = []
         for number, chip in self.chips.items():
             if not chip.words:
                 continue
             pulsed, noise = chip.hits(pulses, seconds, self._rng)
             channel = np.repeat(np.tile(np.arange(N_CH), 2), np.concatenate([pulsed, noise]))
             n, n_pulsed = len(channel), int(pulsed.sum())
-            bcid = self._rng.integers(0, 4096, n)
-            bcid[:n_pulsed] = pulse_bcid % 4096
+            cycle = start + self._rng.integers(0, cycles, n)
+            if n_pulsed:
+                cycle[:n_pulsed] = self._rng.choice(pulse_cycles, n_pulsed) if pulses else start + pulse_bcid
             adc = self._rng.integers(60, 200, n).astype(float)
             # test pulses: charge in proportion to the pulse height above the pedestal
             height = (chip.pulse_height - chip.pedestal)[channel[:n_pulsed]]
             adc[:n_pulsed] = height + self._rng.normal(0, 8, n_pulsed)
             tdc = self._rng.integers(40, 120, n)
             if number in signals:
-                ch, amplitude, sig_bcid, sig_tdc = signals[number]
+                ch, amplitude, when, sig_tdc = signals[number]
                 # only what passes the threshold of a channel that works and is not masked
                 passes = (amplitude > (chip.channel_threshold - chip.pedestal)[ch]) & ~chip.masked[ch] & ~chip.dead[ch]
                 channel = np.concatenate([channel, ch[passes]])
                 adc = np.concatenate([adc, amplitude[passes]])
-                bcid = np.concatenate([bcid, sig_bcid[passes]])
+                when = np.minimum((np.asarray(when)[passes] * self.bc_mhz * 1e6).astype(np.int64), cycles - 1)
+                cycle = np.concatenate([cycle, start + when])
                 tdc = np.concatenate([tdc, sig_tdc[passes]])
             if not len(channel):
                 continue
             adc = np.clip(adc, 0, 1023).astype(int)
+            bcid = cycle % 4096
             if registers.get(1):                # debug_data_format: BC counter instead of charge
                 counter = (bcid - counter_lag) % 4096
                 adc, tdc = counter >> 8, counter & 0xFF
-            data = encode_hits(number, channel, adc, bcid, tdc)
-            out += [data[i:i + 8400] for i in range(0, len(data), 8400)]
+            parts.append((np.full(len(channel), number), channel, adc, tdc, cycle))
+        if not parts:
+            return []
+        vmm, channel, adc, tdc, cycle = (np.concatenate(p) for p in zip(*parts))
+        order = np.argsort(cycle, kind="stable")
+        vmm, channel, adc, tdc, cycle = vmm[order], channel[order], adc[order], tdc[order], cycle[order]
+        configured = sorted(number for number, chip in self.chips.items() if chip.words)
+        marker = cycle // MARKER_SPAN * MARKER_SPAN
+        out = []
+        for first in np.flatnonzero(np.r_[True, marker[1:] != marker[:-1]]):
+            last = np.searchsorted(marker, marker[first], side="right")
+            for a in range(first, last, HITS_PER_FRAME):
+                b = min(a + HITS_PER_FRAME, last)
+                out.append(encode_markers(configured, int(marker[a]))
+                           + encode_hits(vmm[a:b], channel[a:b], adc[a:b], cycle[a:b] % 4096, tdc[a:b],
+                                         (cycle[a:b] - marker[a]) // 4096))
         return out
